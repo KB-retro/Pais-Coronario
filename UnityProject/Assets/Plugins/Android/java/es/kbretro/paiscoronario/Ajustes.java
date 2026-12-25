@@ -14,6 +14,7 @@ final class Ajustes {
     static final String K_PSX_DITHER = "PC_PsxDither";     // true/false
     static final String K_DATA_READY = "PC_DataReady";     // true cuando SAF verificó Crow Country_Data
     static final String K_MUSICA     = "PC_MusicaLanzador"; // true/false
+    static final String K_SAF_URI    = "PC_SafTreeUri";
 
     private Ajustes() {}
 
@@ -41,4 +42,7 @@ final class Ajustes {
 
     static boolean musicaLanzador(Context c) { return prefs(c).getBoolean(K_MUSICA, true); }
     static void setMusicaLanzador(Context c, boolean v) { prefs(c).edit().putBoolean(K_MUSICA, v).apply(); }
+
+    static String safUri(Context c) { return prefs(c).getString(K_SAF_URI, ""); }
+    static void setSafUri(Context c, String v) { prefs(c).edit().putString(K_SAF_URI, v).apply(); }
 }

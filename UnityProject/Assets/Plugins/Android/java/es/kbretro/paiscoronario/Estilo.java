@@ -74,11 +74,17 @@ final class Estilo {
     static void foco(final View v, float radio) {
         Context c = v.getContext();
         v.setFocusable(true);
-        v.setDefaultFocusHighlightEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            v.setDefaultFocusHighlightEnabled(false);
+        }
         final GradientDrawable borde = new GradientDrawable();
         borde.setColor(Color.TRANSPARENT);
         borde.setCornerRadius(dp(c, radio));
         borde.setStroke(dp(c, 2.5f), CIAN);
+        borde.setAlpha(0);
+        if (v.getBackground() != null) {
+            v.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[] { v.getBackground(), borde }));
+        }
         v.setOnFocusChangeListener((view, hasFocus) -> {
             if (view.getBackground() instanceof LayerDrawable) {
                 LayerDrawable ld = (LayerDrawable) view.getBackground();

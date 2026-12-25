@@ -13,12 +13,30 @@ public static class BuildAndroid
         EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
 
         int buildNum = 1;
-        string runEnv = Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER");
-        if (!string.IsNullOrEmpty(runEnv) && int.TryParse(runEnv, out int parsedRun) && parsedRun > 0)
+        string[] codeCandidates =
         {
-            buildNum = parsedRun;
+            GetArg("-androidVersionCode"),
+            Environment.GetEnvironmentVariable("ANDROID_VERSION_CODE"),
+            Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER")
+        };
+        foreach (string candidate in codeCandidates)
+        {
+            if (!string.IsNullOrEmpty(candidate) && int.TryParse(candidate, out int parsed) && parsed > 0)
+            {
+                buildNum = parsed;
+                break;
+            }
         }
-        string versionName = "1.0." + buildNum;
+
+        string verArg = GetArg("-buildVersion");
+        string versionName = (!string.IsNullOrEmpty(verArg) && !verArg.StartsWith("0.0.", StringComparison.Ordinal))
+            ? verArg
+            : "1.0." + buildNum;
+
+        PlayerSettings.companyName = "KB-retro";
+        PlayerSettings.productName = "País Coronario";
+        PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.kbretro.paiscoronario");
+        PlayerSettings.applicationIdentifier = "com.kbretro.paiscoronario";
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android, Il2CppCompilerConfiguration.Release);
@@ -27,11 +45,21 @@ public static class BuildAndroid
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34;
         PlayerSettings.Android.bundleVersionCode = buildNum;
         PlayerSettings.bundleVersion = versionName;
+        PlayerSettings.Android.resizableWindow = true;
+        PlayerSettings.Android.startInFullscreen = true;
+        PlayerSettings.Android.renderOutsideSafeArea = true;
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        PlayerSettings.allowedAutorotateToPortrait = false;
+        PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+        PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
-        PlayerSettings.applicationIdentifier = "com.kbretro.paiscoronario";
+
+        EditorUserBuildSettings.buildAppBundle = false;
+        EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
         UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
 
@@ -54,9 +82,11 @@ public static class BuildAndroid
         }
         else
         {
+            if (!outPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+            {
+                outPath += ".apk";
+            }
             string dir = Path.GetDirectoryName(outPath);
-            string file = $"PaisCoronario-v{versionName}.apk";
-            outPath = string.IsNullOrEmpty(dir) ? file : Path.Combine(dir, file);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         }
 
@@ -71,6 +101,16 @@ public static class BuildAndroid
         BuildReport report = BuildPipeline.BuildPlayer(opts);
         if (report.summary.result != BuildResult.Succeeded)
         {
+            foreach (var step in report.steps)
+            {
+                foreach (var msg in step.messages)
+                {
+                    if (msg.type == LogType.Error || msg.type == LogType.Exception)
+                    {
+                        Debug.LogError($"[PaisCoronario-ERR] {step.name}: {msg.content}");
+                    }
+                }
+            }
             throw new Exception("Android build failed: " + report.summary.result);
         }
         Debug.Log($"Build succeeded: {outPath} (v{versionName}, code={buildNum}, {report.summary.totalSize} bytes)");

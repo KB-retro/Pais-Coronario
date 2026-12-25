@@ -3,10 +3,10 @@ package es.kbretro.paiscoronario;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -37,8 +37,10 @@ public final class LanzadorActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
 
-        Rect r = getWindowManager().getMaximumWindowMetrics().getBounds();
-        float proporcion = (float) Math.max(r.width(), r.height()) / Math.max(1, Math.min(r.width(), r.height()));
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int ancho = Math.max(dm.widthPixels, dm.heightPixels);
+        int alto = Math.min(dm.widthPixels, dm.heightPixels);
+        float proporcion = (float) ancho / Math.max(1, alto);
         esCuadrado = proporcion < 1.5f;
 
         FrameLayout raiz = new FrameLayout(this);
@@ -53,7 +55,7 @@ public final class LanzadorActivity extends Activity {
         View sombra = new View(this);
         sombra.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[] { Color.argb(230, 8, 10, 16), Color.argb(0, 8, 10, 16) }));
-        raiz.addView(sombra, new FrameLayout.LayoutParams(-1, Math.round(r.height() * 0.42f), Gravity.BOTTOM));
+        raiz.addView(sombra, new FrameLayout.LayoutParams(-1, Math.round(alto * 0.42f), Gravity.BOTTOM));
 
         LinearLayout inferior = new LinearLayout(this);
         inferior.setOrientation(LinearLayout.VERTICAL);
@@ -71,8 +73,8 @@ public final class LanzadorActivity extends Activity {
         fila.setClipChildren(false);
         fila.setClipToPadding(false);
 
-        int lado = Math.min(Estilo.dp(this, 78), Math.round(Math.min(r.width(), r.height()) * 0.175f));
-        lado = Math.min(lado, Math.round(Math.max(r.width(), r.height()) * 0.94f / ICONOS.length) - Estilo.dp(this, 12));
+        int lado = Math.min(Estilo.dp(this, 78), Math.round(alto * 0.175f));
+        lado = Math.min(lado, Math.round(ancho * 0.94f / ICONOS.length) - Estilo.dp(this, 12));
 
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
@@ -173,7 +175,12 @@ public final class LanzadorActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_SAF_FOLDER && res == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                getContentResolver().takePersistableUriPermission(
+                        uri, flags != 0 ? flags : Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {}
+            Ajustes.setSafUri(this, uri.toString());
             Ajustes.setDataReady(this, true);
             estado.setText(textoEstado());
             Toast.makeText(this, "Carpeta vinculada por SAF. Ya puedes pulsar Jugar.", Toast.LENGTH_LONG).show();

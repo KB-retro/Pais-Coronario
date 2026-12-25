@@ -50,7 +50,9 @@ public final class BackupActivity extends Activity {
             i.putExtra("android.provider.extra.SHOW_ADVANCED", true);
             startActivityForResult(i, REQ_IMPORT);
         });
-        panel.addView(importar, p1);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(Estilo.dp(this, 300), -2);
+        p2.bottomMargin = Estilo.dp(this, 10);
+        panel.addView(importar, p2);
 
         Button volver = Estilo.boton(this, "Volver", true);
         volver.setOnClickListener(v -> finish());

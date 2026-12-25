@@ -78,11 +78,22 @@ def main():
                 copy_if_changed(os.path.join(launcher_src, fname), os.path.join(launcher_dst, fname))
 
     res_src = os.path.join(REPO_ROOT, "launcher", "res", "drawable-nodpi")
-    res_dst = os.path.join(assets, "Plugins", "Android", "res", "drawable-nodpi")
+    obsolete_res = os.path.join(assets, "Plugins", "Android", "res")
+    if os.path.exists(obsolete_res):
+        shutil.rmtree(obsolete_res)
+    obsolete_res_meta = obsolete_res + ".meta"
+    if os.path.isfile(obsolete_res_meta):
+        os.remove(obsolete_res_meta)
+    res_dst = os.path.join(proj, "LauncherRes", "drawable-nodpi")
     if os.path.isdir(res_src):
         for fname in os.listdir(res_src):
             if fname.endswith((".png", ".jpg", ".jpeg")):
                 copy_if_changed(os.path.join(res_src, fname), os.path.join(res_dst, fname))
+
+    manifest_src = os.path.join(REPO_ROOT, "UnityProject", "Assets", "Plugins", "Android", "AndroidManifest.xml")
+    manifest_dst = os.path.join(assets, "Plugins", "Android", "AndroidManifest.xml")
+    if os.path.isfile(manifest_src) and os.path.abspath(manifest_src) != os.path.abspath(manifest_dst):
+        copy_if_changed(manifest_src, manifest_dst)
 
     # 4. Reconstructed GLES3 shaders (preserve .meta GUIDs)
     shaders_src = os.path.join(REPO_ROOT, "shaders")

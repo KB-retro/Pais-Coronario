@@ -3,6 +3,10 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
+concurrency:
+  group: unity-android-build
+  cancel-in-progress: false
+
 jobs:
   build-android:
     name: Build Android (ARM64 IL2CPP GLES3)
@@ -15,9 +19,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: UnityProject/Library
-          key: Library-Android-${{ hashFiles('UnityProject/Assets/**', 'UnityProject/Packages/**', 'UnityProject/ProjectSettings/**') }}
+          key: Library-Android-v2-${{ hashFiles('UnityProject/Assets/**', 'UnityProject/Packages/**', 'UnityProject/ProjectSettings/**', 'launcher/**') }}
           restore-keys: |
-            Library-Android-
+            Library-Android-v2-
 
       - name: Build Android APK with GameCI
         uses: game-ci/unity-builder@v4
@@ -25,25 +29,35 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
         with:
           unityVersion: 2022.3.49f1
           targetPlatform: Android
           projectPath: UnityProject
           buildMethod: BuildAndroid.Build
+          buildName: PaisCoronario-v1.0.${{ github.run_number }}
+          versioning: Custom
+          version: 1.0.${{ github.run_number }}
+          androidVersionCode: ${{ github.run_number }}
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
 
       - name: Sign APK with persistent keystore (Playbook 06)
-        if: ${{ env.HAS_KEYSTORE == 'true' }}
         env:
-          HAS_KEYSTORE: ${{ secrets.MOD_KEYSTORE_B64 != '' }}
           MOD_KEYSTORE_B64: ${{ secrets.MOD_KEYSTORE_B64 }}
           MOD_KEYSTORE_PASSWORD: ${{ secrets.MOD_KEYSTORE_PASSWORD }}
         run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" build UnityProject/Library || true
           APK=$(ls build/Android/*.apk | head -n 1)
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          echo "$MOD_KEYSTORE_B64" | base64 -d > /tmp/mod.keystore
+          echo "Signing APK: $APK"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          if [ -z "${MOD_KEYSTORE_B64:-}" ] || [ -z "${MOD_KEYSTORE_PASSWORD:-}" ]; then
+            echo "ERROR: Missing MOD_KEYSTORE_B64 or MOD_KEYSTORE_PASSWORD secret"
+            exit 1
+          fi
+          trap 'rm -f /tmp/mod.keystore /tmp/aligned.apk /tmp/signed.apk' EXIT
+          printf "%s" "$MOD_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > /tmp/mod.keystore
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" /tmp/aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --v1-signing-enabled true \
@@ -53,10 +67,10 @@ jobs:
             --ks-key-alias mod \
             --ks-pass "pass:$MOD_KEYSTORE_PASSWORD" \
             --key-pass "pass:$MOD_KEYSTORE_PASSWORD" \
-            --out "$APK" \
+            --out /tmp/signed.apk \
             /tmp/aligned.apk
+          mv -f /tmp/signed.apk "$APK"
           "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$APK"
-          rm -f /tmp/mod.keystore /tmp/aligned.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
