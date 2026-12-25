@@ -69,13 +69,20 @@ def main():
         if os.path.exists(src):
             copy_if_changed(src, os.path.join(editor_dir, fname))
 
-    # 3b. Launcher Java sources (OBB + SAF, Ferrari-Chic style)
+    # 3b. Launcher Java sources & drawable assets (OBB + SAF, Ferrari-Chic style)
     launcher_src = os.path.join(REPO_ROOT, "launcher", "java", "es", "kbretro", "paiscoronario")
     launcher_dst = os.path.join(assets, "Plugins", "Android", "java", "es", "kbretro", "paiscoronario")
     if os.path.isdir(launcher_src):
         for fname in os.listdir(launcher_src):
             if fname.endswith(".java"):
                 copy_if_changed(os.path.join(launcher_src, fname), os.path.join(launcher_dst, fname))
+
+    res_src = os.path.join(REPO_ROOT, "launcher", "res", "drawable-nodpi")
+    res_dst = os.path.join(assets, "Plugins", "Android", "res", "drawable-nodpi")
+    if os.path.isdir(res_src):
+        for fname in os.listdir(res_src):
+            if fname.endswith((".png", ".jpg", ".jpeg")):
+                copy_if_changed(os.path.join(res_src, fname), os.path.join(res_dst, fname))
 
     # 4. Reconstructed GLES3 shaders (preserve .meta GUIDs)
     shaders_src = os.path.join(REPO_ROOT, "shaders")

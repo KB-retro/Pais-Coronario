@@ -10,7 +10,7 @@ import android.widget.TextView;
 
 /** Opciones del lanzador: Controles táctiles, FPS y Aspect Ratio (16:9 / 4:3 automático). */
 public final class OpcionesActivity extends Activity {
-    private Button btnTouch, btnFps, btnAspect;
+    private Button btnTouch, btnFps, btnAspect, btnMusica;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -54,6 +54,14 @@ public final class OpcionesActivity extends Activity {
         });
         panel.addView(btnAspect, lp());
 
+        btnMusica = Estilo.boton(this, "", false);
+        btnMusica.setOnClickListener(v -> {
+            Ajustes.setMusicaLanzador(this, !Ajustes.musicaLanzador(this));
+            MusicaLanzador.actualizar(this);
+            refrescar();
+        });
+        panel.addView(btnMusica, lp());
+
         Button volver = Estilo.boton(this, "Volver", true);
         volver.setOnClickListener(v -> finish());
         panel.addView(volver, new LinearLayout.LayoutParams(Estilo.dp(this, 320), -2));
@@ -62,6 +70,18 @@ public final class OpcionesActivity extends Activity {
         setContentView(raiz);
         refrescar();
         btnTouch.requestFocus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        MusicaLanzador.entrar(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        MusicaLanzador.salir();
     }
 
     private LinearLayout.LayoutParams lp() {
@@ -78,6 +98,8 @@ public final class OpcionesActivity extends Activity {
 
         String[] modosAspect = { "Automático (16:9 / 4:3 nativo)", "Forzar 16:9", "Forzar 4:3" };
         btnAspect.setText("Relación de aspecto: " + modosAspect[Ajustes.aspectMode(this) % 3]);
+
+        btnMusica.setText("Música del lanzador: " + (Ajustes.musicaLanzador(this) ? "Sí" : "No"));
     }
 
     @Override

@@ -13,6 +13,7 @@ final class Ajustes {
     static final String K_CRT_FILTER = "PC_CrtFilter";     // true/false
     static final String K_PSX_DITHER = "PC_PsxDither";     // true/false
     static final String K_DATA_READY = "PC_DataReady";     // true cuando SAF verificó Crow Country_Data
+    static final String K_MUSICA     = "PC_MusicaLanzador"; // true/false
 
     private Ajustes() {}
 
@@ -37,4 +38,7 @@ final class Ajustes {
 
     static boolean dataReady(Context c) { return prefs(c).getBoolean(K_DATA_READY, false); }
     static void setDataReady(Context c, boolean v) { prefs(c).edit().putBoolean(K_DATA_READY, v).apply(); }
+
+    static boolean musicaLanzador(Context c) { return prefs(c).getBoolean(K_MUSICA, true); }
+    static void setMusicaLanzador(Context c, boolean v) { prefs(c).edit().putBoolean(K_MUSICA, v).apply(); }
 }

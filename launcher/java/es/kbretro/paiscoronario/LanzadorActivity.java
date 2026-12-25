@@ -7,26 +7,30 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 /** Pantalla principal del Lanzador de País Coronario (estilo Ferrari-Chic / OutRun,
- *  adaptado automáticamente a pantallas 16:9 y 4:3, con soporte táctil y de mando). */
+ *  adaptado automáticamente a pantallas 16:9 y 4:3, con iconos propios y mando). */
 public final class LanzadorActivity extends Activity {
     private static final int REQ_SAF_FOLDER = 1001;
+    private static final String[] ICONOS = {
+        "icono_jugar", "icono_opciones", "icono_graficos", "icono_backup", "icono_importar", "icono_salir"
+    };
     private static final String[] NOMBRES = {
         "Jugar", "Opciones", "Calidad gráfica", "Backup de partidas", "Importar datos PC", "Salir"
     };
 
     private TextView estado;
-    private Button[] botones;
+    private TextView etiquetaNombre;
+    private final ImageButton[] botones = new ImageButton[ICONOS.length];
     private boolean esCuadrado;
 
     @Override
@@ -40,48 +44,83 @@ public final class LanzadorActivity extends Activity {
         FrameLayout raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
 
-        LinearLayout centro = new LinearLayout(this);
-        centro.setOrientation(LinearLayout.VERTICAL);
-        centro.setGravity(Gravity.CENTER);
-        centro.setPadding(Estilo.dp(this, 24), Estilo.dp(this, 20), Estilo.dp(this, 24), Estilo.dp(this, 20));
+        ImageView fondo = new ImageView(this);
+        fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        int bgId = recurso(esCuadrado ? "fondo_cuadrado" : "fondo_panoramico");
+        if (bgId != 0) fondo.setImageResource(bgId);
+        raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView titulo = Estilo.texto(this, "PAÍS CORONARIO", esCuadrado ? 24 : 28, Estilo.AMBAR, true);
-        titulo.setGravity(Gravity.CENTER);
-        centro.addView(titulo);
+        View sombra = new View(this);
+        sombra.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[] { Color.argb(230, 8, 10, 16), Color.argb(0, 8, 10, 16) }));
+        raiz.addView(sombra, new FrameLayout.LayoutParams(-1, Math.round(r.height() * 0.42f), Gravity.BOTTOM));
 
-        TextView subtitulo = Estilo.texto(this, "Port Android (16:9 / 4:3 nativo · OBB + SAF)", 13, Estilo.TENUE, false);
-        subtitulo.setGravity(Gravity.CENTER);
-        subtitulo.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 16));
-        centro.addView(subtitulo);
+        LinearLayout inferior = new LinearLayout(this);
+        inferior.setOrientation(LinearLayout.VERTICAL);
+        inferior.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        inferior.setPadding(Estilo.dp(this, 12), 0, Estilo.dp(this, 12), Estilo.dp(this, 14));
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(Estilo.panel(this));
-        panel.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 16), Estilo.dp(this, 18), Estilo.dp(this, 16));
+        etiquetaNombre = Estilo.texto(this, NOMBRES[0], 15, Estilo.AMBAR, true);
+        etiquetaNombre.setGravity(Gravity.CENTER);
+        etiquetaNombre.setPadding(0, 0, 0, Estilo.dp(this, 6));
+        inferior.addView(etiquetaNombre);
 
-        botones = new Button[NOMBRES.length];
-        for (int i = 0; i < NOMBRES.length; i++) {
-            final int idx = i;
-            Button btn = Estilo.boton(this, NOMBRES[i], i == 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                esCuadrado ? Estilo.dp(this, 280) : Estilo.dp(this, 340),
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            lp.bottomMargin = (i < NOMBRES.length - 1) ? Estilo.dp(this, 8) : 0;
-            btn.setOnClickListener(v -> ejecutar(idx));
-            panel.addView(btn, lp);
-            botones[i] = btn;
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER);
+        fila.setClipChildren(false);
+        fila.setClipToPadding(false);
+
+        int lado = Math.min(Estilo.dp(this, 78), Math.round(Math.min(r.width(), r.height()) * 0.175f));
+        lado = Math.min(lado, Math.round(Math.max(r.width(), r.height()) * 0.94f / ICONOS.length) - Estilo.dp(this, 12));
+
+        for (int i = 0; i < ICONOS.length; i++) {
+            final int n = i;
+            ImageButton boton = new ImageButton(this);
+            int iconId = recurso(ICONOS[i]);
+            if (iconId != 0) boton.setImageResource(iconId);
+            boton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            boton.setBackground(null);
+            boton.setContentDescription(NOMBRES[i]);
+            boton.setFocusable(true);
+            boton.setOnFocusChangeListener((v, f) -> {
+                v.setScaleX(f ? 1.18f : 1.0f);
+                v.setScaleY(f ? 1.18f : 1.0f);
+                if (f) etiquetaNombre.setText(NOMBRES[n]);
+            });
+            boton.setOnClickListener(v -> ejecutar(n));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(lado, lado);
+            lp.setMargins(Estilo.dp(this, 7), 0, Estilo.dp(this, 7), 0);
+            fila.addView(boton, lp);
+            botones[i] = boton;
         }
-        centro.addView(panel);
+        inferior.addView(fila);
 
         estado = Estilo.texto(this, textoEstado(), 12, Estilo.TENUE, false);
         estado.setGravity(Gravity.CENTER);
-        estado.setPadding(0, Estilo.dp(this, 12), 0, 0);
-        centro.addView(estado);
+        estado.setPadding(0, Estilo.dp(this, 8), 0, 0);
+        inferior.addView(estado);
 
-        raiz.addView(centro, new FrameLayout.LayoutParams(-1, -1));
+        raiz.addView(inferior, new FrameLayout.LayoutParams(-1, -1));
         setContentView(raiz);
         if (botones.length > 0) botones[0].requestFocus();
+    }
+
+    private int recurso(String nombre) {
+        return getResources().getIdentifier(nombre, "drawable", getPackageName());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        MusicaLanzador.entrar(this);
+        if (estado != null) estado.setText(textoEstado());
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        MusicaLanzador.salir();
     }
 
     private String textoEstado() {
@@ -96,6 +135,7 @@ public final class LanzadorActivity extends Activity {
                 if (!Ajustes.dataReady(this)) {
                     abrirSelectorSAF();
                 } else {
+                    MusicaLanzador.parar();
                     lanzarUnity();
                 }
                 break;
@@ -103,7 +143,10 @@ public final class LanzadorActivity extends Activity {
                 startActivity(new Intent(this, OpcionesActivity.class));
                 break;
             case 2: // Calidad gráfica
-                alternarGraficos();
+                boolean next = !Ajustes.crtFilter(this);
+                Ajustes.setCrtFilter(this, next);
+                Ajustes.setPsxDither(this, next);
+                Toast.makeText(this, "Filtros CRT/PSX: " + (next ? "Activados" : "Desactivados"), Toast.LENGTH_SHORT).show();
                 break;
             case 3: // Backup de partidas
                 startActivity(new Intent(this, BackupActivity.class));
@@ -112,16 +155,10 @@ public final class LanzadorActivity extends Activity {
                 abrirSelectorSAF();
                 break;
             case 5: // Salir
+                MusicaLanzador.parar();
                 finishAndRemoveTask();
                 break;
         }
-    }
-
-    private void alternarGraficos() {
-        boolean next = !Ajustes.crtFilter(this);
-        Ajustes.setCrtFilter(this, next);
-        Ajustes.setPsxDither(this, next);
-        Toast.makeText(this, "Filtros CRT/PSX: " + (next ? "Activados" : "Desactivados"), Toast.LENGTH_SHORT).show();
     }
 
     private void abrirSelectorSAF() {
@@ -155,6 +192,7 @@ public final class LanzadorActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
+            MusicaLanzador.parar();
             finishAndRemoveTask();
             return true;
         }
