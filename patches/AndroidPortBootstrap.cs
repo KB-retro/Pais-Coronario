@@ -1,9 +1,9 @@
 using System;
 using System.Globalization;
+using System.Reflection;
 using System.Threading;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace PaisCoronario.AndroidPort
 {
@@ -98,16 +98,29 @@ namespace PaisCoronario.AndroidPort
             if (aspectMode == 1) aspect = 16f / 9f;
             else if (aspectMode == 2) aspect = 4f / 3f;
 
-            var scalers = FindObjectsOfType<CanvasScaler>(true);
-            for (int i = 0; i < scalers.Length; i++)
+            // 1. Expand all CanvasScalers (via reflection so com.unity.ugui is optional at compile time)
+            var behaviours = FindObjectsOfType<MonoBehaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
             {
-                var s = scalers[i];
-                if (s != null && s.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
+                var b = behaviours[i];
+                if (b == null) continue;
+                var t = b.GetType();
+                if (t.FullName == "UnityEngine.UI.CanvasScaler")
                 {
-                    s.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+                    PropertyInfo uiScale = t.GetProperty("uiScaleMode");
+                    PropertyInfo matchMode = t.GetProperty("screenMatchMode");
+                    if (uiScale != null && matchMode != null && Convert.ToInt32(uiScale.GetValue(b, null)) == 1)
+                    {
+                        matchMode.SetValue(b, 1, null); // ScreenMatchMode.Expand = 1
+                    }
+                }
+                else if (t.Name == "CrowCountryCamEffect")
+                {
+                    b.SendMessage("RebuildRenderTexturesForAspect", aspect, SendMessageOptions.DontRequireReceiver);
                 }
             }
 
+            // 2. Sync active cameras to native aspect ratio
             var cams = FindObjectsOfType<Camera>(true);
             for (int i = 0; i < cams.Length; i++)
             {
@@ -115,17 +128,6 @@ namespace PaisCoronario.AndroidPort
                 if (c != null && c.targetTexture == null)
                 {
                     c.aspect = aspect;
-                }
-            }
-
-            // Notify CrowCountryCamEffect if present in scene without hard compile-time dependency
-            var behaviours = FindObjectsOfType<MonoBehaviour>(true);
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                var b = behaviours[i];
-                if (b != null && b.GetType().Name == "CrowCountryCamEffect")
-                {
-                    b.SendMessage("RebuildRenderTexturesForAspect", aspect, SendMessageOptions.DontRequireReceiver);
                 }
             }
         }
