@@ -41,12 +41,16 @@ namespace PaisCoronario.AndroidPort
             SceneManager.sceneLoaded -= OnSceneLoaded;
         }
 
+        private float _nextShaderCheck;
+
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             ApplyInvariantCulture();
             ApplyFrameRate();
             Input.simulateMouseWithTouches = false;
             ApplyResponsiveAspect();
+            RebindUnsupportedShaders();
+            _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
         }
 
         private void Update()
@@ -57,6 +61,35 @@ namespace PaisCoronario.AndroidPort
                 _lastHeight = Screen.height;
                 ApplyResponsiveAspect();
             }
+            if (_nextShaderCheck > 0f && Time.realtimeSinceStartup >= _nextShaderCheck)
+            {
+                _nextShaderCheck = 0f;
+                RebindUnsupportedShaders();
+            }
+        }
+
+        private static void RebindUnsupportedShaders()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var mats = Resources.FindObjectsOfTypeAll<Material>();
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || m.shader == null || m.shader.isSupported) continue;
+                string name = m.shader.name;
+                Shader replacement = Shader.Find(name);
+                if (replacement == null || !replacement.isSupported)
+                {
+                    replacement = name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? Shader.Find("Unlit/Transparent")
+                        : Shader.Find("Standard");
+                }
+                if (replacement != null && replacement.isSupported)
+                {
+                    m.shader = replacement;
+                }
+            }
+#endif
         }
 
         private static void ApplyInvariantCulture()

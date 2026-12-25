@@ -63,6 +63,7 @@ public static class BuildAndroid
         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
         UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
+        EnsureAlwaysIncludedShaders();
         ConfigureAndroidIcons();
 
         string[] scenes = EditorBuildSettings.scenes
@@ -165,6 +166,58 @@ public static class BuildAndroid
         PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Adaptive, adaptiveIcons);
 
         Debug.Log("[CrowCountry] Configured Android Default, Legacy, Round, and Adaptive icons.");
+    }
+
+    private static void EnsureAlwaysIncludedShaders()
+    {
+        string[] names =
+        {
+            "SFBStandard",
+            "Unlit/UIPixelate",
+            "Unlit/TransparentColor",
+            "Unlit/Transparent",
+            "Standard",
+            "Sprites/Default",
+            "UI/Default",
+            "TextMeshPro/Distance Field",
+            "TextMeshPro/Mobile/Distance Field",
+            "ProBuilder/Standard Vertex Color",
+            "ProBuilder/UnlitVertexColor"
+        };
+
+        var gs = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset").FirstOrDefault();
+        if (gs == null) return;
+
+        var so = new SerializedObject(gs);
+        var prop = so.FindProperty("m_AlwaysIncludedShaders");
+        if (prop == null) return;
+
+        var existing = new System.Collections.Generic.HashSet<UnityEngine.Object>();
+        for (int i = 0; i < prop.arraySize; i++)
+        {
+            var el = prop.GetArrayElementAtIndex(i).objectReferenceValue;
+            if (el != null) existing.Add(el);
+        }
+
+        int added = 0;
+        foreach (string n in names)
+        {
+            Shader s = Shader.Find(n);
+            if (s != null && !existing.Contains(s))
+            {
+                int idx = prop.arraySize;
+                prop.InsertArrayElementAtIndex(idx);
+                prop.GetArrayElementAtIndex(idx).objectReferenceValue = s;
+                existing.Add(s);
+                added++;
+            }
+        }
+        if (added > 0)
+        {
+            so.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[CrowCountry] Added {added} shaders to AlwaysIncludedShaders.");
+        }
     }
 
     private static string GetArg(string name)

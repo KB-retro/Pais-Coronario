@@ -61,6 +61,9 @@ def main():
     android_dir = os.path.join(assets, "Scripts", "AndroidPort")
     copy_if_changed(os.path.join(REPO_ROOT, "patches", "AndroidPortBootstrap.cs"), os.path.join(android_dir, "AndroidPortBootstrap.cs"))
     copy_if_changed(os.path.join(REPO_ROOT, "patches", "CrowCountryTouchControls.cs"), os.path.join(android_dir, "CrowCountryTouchControls.cs"))
+    bootloader_src = os.path.join(REPO_ROOT, "UnityProject", "Assets", "Scripts", "AndroidPort", "BootLoader.cs")
+    if os.path.isfile(bootloader_src):
+        copy_if_changed(bootloader_src, os.path.join(android_dir, "BootLoader.cs"))
 
     # 3. Editor build & post-processor scripts
     editor_dir = os.path.join(assets, "Editor")
@@ -178,18 +181,53 @@ def main():
             sv = "// PAIS_CORONARIO_SAVE_PATH\n" + sv
             sv = sv.replace(
                 'filePath = "Saves/" + filePath;',
-                'string savesDir = System.IO.Path.Combine(Application.persistentDataPath, "Saves");\n\t\t\tfilePath = System.IO.Path.Combine(savesDir, filePath);',
+                'filePath = System.IO.Path.Combine(Application.persistentDataPath, "Saves", filePath);',
             )
             sv = sv.replace(
-                'if (!Directory.Exists("Saves"))',
-                'if (!Directory.Exists(savesDir))',
+                'Directory.Exists("Saves")',
+                'Directory.Exists(System.IO.Path.Combine(Application.persistentDataPath, "Saves"))',
             )
             sv = sv.replace(
                 'Directory.CreateDirectory("Saves");',
-                'Directory.CreateDirectory(savesDir);',
+                'Directory.CreateDirectory(System.IO.Path.Combine(Application.persistentDataPath, "Saves"));',
             )
             with open(save_cs_path, "w", encoding="utf-8") as f:
                 f.write(sv)
+
+    load_scene_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "HutongGames", "PlayMaker", "Actions", "LoadScene.cs")
+    if os.path.exists(load_scene_path):
+        with open(load_scene_path, "r", encoding="utf-8") as f:
+            ls_txt = f.read()
+        if 'text.Split("/")' in ls_txt:
+            ls_txt = ls_txt.replace('text.Split("/")', "text.Split('/')")
+            with open(load_scene_path, "w", encoding="utf-8") as f:
+                f.write(ls_txt)
+
+    # 5d. Replace System.MathF with UnityEngine.Mathf across Assembly-CSharp scripts
+    import re
+    asm_dir = os.path.join(assets, "Scripts", "Assembly-CSharp")
+    if os.path.isdir(asm_dir):
+        for root, _, files in os.walk(asm_dir):
+            for fname in files:
+                if not fname.endswith(".cs"):
+                    continue
+                ep = os.path.join(root, fname)
+                with open(ep, "r", encoding="utf-8") as f:
+                    et = f.read()
+                if "MathF." in et:
+                    et2 = re.sub(r"\bMathF\.", "UnityEngine.Mathf.", et)
+                    if et2 != et:
+                        with open(ep, "w", encoding="utf-8") as f:
+                            f.write(et2)
+
+    ifsm_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "IFsmStateActionGUI.cs")
+    if os.path.exists(ifsm_path):
+        with open(ifsm_path, "r", encoding="utf-8") as f:
+            itxt = f.read()
+        if "void OnGUI()" in itxt and "void OnGUI();" not in itxt:
+            itxt = "namespace com.sfbgames.playmaker\n{\n\tpublic interface IFsmStateActionGUI\n\t{\n\t\tvoid OnGUI();\n\t}\n}\n"
+            with open(ifsm_path, "w", encoding="utf-8") as f:
+                f.write(itxt)
 
     # 6. Remove Windows-only native/managed plugins if present
     for rel in (

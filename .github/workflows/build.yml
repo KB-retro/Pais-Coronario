@@ -3,6 +3,9 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: unity-android-build
   cancel-in-progress: false
@@ -11,17 +14,91 @@ jobs:
   build-android:
     name: Build Android (ARM64 IL2CPP GLES3)
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare full 63-scene Unity project from CROW_COUNTRY_ZIP_URL
+        env:
+          CROW_COUNTRY_ZIP_URL: ${{ secrets.CROW_COUNTRY_ZIP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CROW_COUNTRY_ZIP_URL:-}" ]; then
+            echo "CROW_COUNTRY_ZIP_URL not set; building UnityProject (Boot only)."
+            echo "PROJECT_PATH=UnityProject" >> "$GITHUB_ENV"
+            echo "IS_FULL_BUILD=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/game_data" "$RUNNER_TEMP/assetripper" "$GITHUB_WORKSPACE/_build_proj"
+          echo "Downloading Crow Country.zip..."
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/dl/crow_country.zip" "$CROW_COUNTRY_ZIP_URL"
+          [ "$(head -c 2 "$RUNNER_TEMP/dl/crow_country.zip")" = "PK" ] || { echo "::error::CROW_COUNTRY_ZIP_URL did not return a valid ZIP"; exit 1; }
+
+          echo "Extracting Crow Country_Data..."
+          python3 -c '
+          import zipfile, os, sys
+          zpath, dst = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(zpath) as zf:
+              for info in zf.infolist():
+                  norm = info.filename.replace("\\", "/")
+                  idx = norm.lower().find("crow country_data/")
+                  if idx < 0 or info.is_dir():
+                      continue
+                  rel = norm[idx:]
+                  out = os.path.abspath(os.path.join(dst, rel))
+                  if not out.startswith(os.path.abspath(dst) + os.sep):
+                      raise RuntimeError("Zip-slip: " + norm)
+                  os.makedirs(os.path.dirname(out), exist_ok=True)
+                  with zf.open(info) as src, open(out, "wb") as f:
+                      while True:
+                          chunk = src.read(1024 * 1024)
+                          if not chunk:
+                              break
+                          f.write(chunk)
+          ' "$RUNNER_TEMP/dl/crow_country.zip" "$RUNNER_TEMP/game_data"
+          rm -f "$RUNNER_TEMP/dl/crow_country.zip"
+          test -f "$RUNNER_TEMP/game_data/Crow Country_Data/globalgamemanagers" || { echo "::error::Crow Country_Data/globalgamemanagers not found in ZIP"; exit 1; }
+
+          echo "Downloading AssetRipper..."
+          curl -fsSL --retry 4 -L -o "$RUNNER_TEMP/assetripper/ar.tar.xz" \
+            "https://github.com/AssetRipper/AssetRipper/releases/latest/download/AssetRipper_linux_x64.tar.xz"
+          tar -xf "$RUNNER_TEMP/assetripper/ar.tar.xz" -C "$RUNNER_TEMP/assetripper"
+          rm -f "$RUNNER_TEMP/assetripper/ar.tar.xz"
+          AR_BIN=$(find "$RUNNER_TEMP/assetripper" -maxdepth 2 -type f -name "AssetRipper*" | head -n 1)
+          chmod +x "$AR_BIN"
+
+          echo "Running AssetRipper headless export..."
+          "$AR_BIN" --headless --port 18080 --log-path "$RUNNER_TEMP/assetripper/ar.log" > /dev/null 2>&1 &
+          AR_PID=$!
+          trap 'kill $AR_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/ > /dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS -X POST --data-urlencode "path=$RUNNER_TEMP/game_data/Crow Country_Data" http://127.0.0.1:18080/LoadFolder
+          curl -fsS -X POST --data-urlencode "path=$GITHUB_WORKSPACE/_build_proj" http://127.0.0.1:18080/Export/UnityProject
+          kill $AR_PID 2>/dev/null || true
+          wait $AR_PID 2>/dev/null || true
+          trap - EXIT
+          rm -rf "$RUNNER_TEMP/game_data" "$RUNNER_TEMP/assetripper"
+
+          test -d "$GITHUB_WORKSPACE/_build_proj/ExportedProject/Assets/Scenes" || { echo "::error::AssetRipper export missing Scenes"; exit 1; }
+          python3 scripts/apply_patches.py "$GITHUB_WORKSPACE/_build_proj/ExportedProject"
+
+          echo "PROJECT_PATH=_build_proj/ExportedProject" >> "$GITHUB_ENV"
+          echo "IS_FULL_BUILD=true" >> "$GITHUB_ENV"
+
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
-          path: UnityProject/Library
-          key: Library-Android-v2-${{ hashFiles('UnityProject/Assets/**', 'UnityProject/Packages/**', 'UnityProject/ProjectSettings/**', 'launcher/**') }}
+          path: ${{ env.PROJECT_PATH }}/Library
+          key: Library-Android-v3-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
           restore-keys: |
-            Library-Android-v2-
+            Library-Android-v3-${{ env.IS_FULL_BUILD }}-
 
       - name: Build Android APK with GameCI
         uses: game-ci/unity-builder@v4
@@ -32,7 +109,7 @@ jobs:
         with:
           unityVersion: 2022.3.49f1
           targetPlatform: Android
-          projectPath: UnityProject
+          projectPath: ${{ env.PROJECT_PATH }}
           buildMethod: BuildAndroid.Build
           buildName: CrowCountry
           versioning: Custom
@@ -47,7 +124,7 @@ jobs:
           MOD_KEYSTORE_PASSWORD: ${{ secrets.MOD_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          sudo chown -R "$(id -u):$(id -g)" build UnityProject/Library || true
+          sudo chown -R "$(id -u):$(id -g)" build "${{ env.PROJECT_PATH }}/Library" || true
           APK=$(ls build/Android/*.apk | head -n 1)
           FINAL_APK="build/Android/Crow Country v1.0.${{ github.run_number }}.apk"
           echo "Signing APK: $APK -> $FINAL_APK"
@@ -77,7 +154,21 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$FINAL_APK"
           ls -lh "build/Android"
 
-      - name: Upload APK artifact
+      - name: Upload full APK to private Draft Release (Playbook 06)
+        if: env.IS_FULL_BUILD == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v1.0.${{ github.run_number }}"
+          FINAL_APK="build/Android/Crow Country ${TAG}.apk"
+          gh release create "$TAG" "$FINAL_APK" \
+            --draft \
+            --title "Crow Country ${TAG}" \
+            --notes "Compilación Android completa (63 escenas, ARM64 IL2CPP GLES3, firma persistente)."
+
+      - name: Upload APK artifact (Boot-only builds)
+        if: env.IS_FULL_BUILD != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Crow Country v1.0.${{ github.run_number }}
