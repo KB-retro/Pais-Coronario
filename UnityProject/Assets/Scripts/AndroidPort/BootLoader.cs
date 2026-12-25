@@ -106,7 +106,7 @@ namespace PaisCoronario.AndroidPort
             GUI.Box(box, GUIContent.none);
             GUI.color = Color.white;
 
-            GUI.Label(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, minDim * 0.09f), "PAÍS CORONARIO — BOOT", _titleStyle);
+            GUI.Label(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, minDim * 0.09f), "CROW COUNTRY — BOOT", _titleStyle);
             GUI.Label(new Rect(box.x + 28f, box.y + minDim * 0.12f, box.width - 56f, box.height - minDim * 0.25f), _statusLine ?? "", _bodyStyle);
 
             float btnW = Mathf.Min(box.width * 0.55f, 340f);

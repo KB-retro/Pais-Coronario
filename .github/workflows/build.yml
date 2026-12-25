@@ -34,7 +34,7 @@ jobs:
           targetPlatform: Android
           projectPath: UnityProject
           buildMethod: BuildAndroid.Build
-          buildName: PaisCoronario-v1.0.${{ github.run_number }}
+          buildName: CrowCountry
           versioning: Custom
           version: 1.0.${{ github.run_number }}
           androidVersionCode: ${{ github.run_number }}
@@ -49,7 +49,8 @@ jobs:
           set -euo pipefail
           sudo chown -R "$(id -u):$(id -g)" build UnityProject/Library || true
           APK=$(ls build/Android/*.apk | head -n 1)
-          echo "Signing APK: $APK"
+          FINAL_APK="build/Android/Crow Country v1.0.${{ github.run_number }}.apk"
+          echo "Signing APK: $APK -> $FINAL_APK"
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
           if [ -z "${MOD_KEYSTORE_B64:-}" ] || [ -z "${MOD_KEYSTORE_PASSWORD:-}" ]; then
@@ -69,11 +70,15 @@ jobs:
             --key-pass "pass:$MOD_KEYSTORE_PASSWORD" \
             --out /tmp/signed.apk \
             /tmp/aligned.apk
-          mv -f /tmp/signed.apk "$APK"
-          "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$APK"
+          if [ "$APK" != "$FINAL_APK" ]; then
+            rm -f "$APK"
+          fi
+          mv -f /tmp/signed.apk "$FINAL_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$FINAL_APK"
+          ls -lh "build/Android"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PaisCoronario-v1.0.${{ github.run_number }}-APK
-          path: build/Android/*.apk
+          name: Crow Country v1.0.${{ github.run_number }}
+          path: build/Android/Crow Country v1.0.${{ github.run_number }}.apk

@@ -95,6 +95,13 @@ def main():
     if os.path.isfile(manifest_src) and os.path.abspath(manifest_src) != os.path.abspath(manifest_dst):
         copy_if_changed(manifest_src, manifest_dst)
 
+    icon_src = os.path.join(REPO_ROOT, "launcher", "icon")
+    icon_dst = os.path.join(assets, "AppIcon")
+    if os.path.isdir(icon_src):
+        for fname in os.listdir(icon_src):
+            if fname.endswith(".png"):
+                copy_if_changed(os.path.join(icon_src, fname), os.path.join(icon_dst, fname))
+
     # 4. Reconstructed GLES3 shaders (preserve .meta GUIDs)
     shaders_src = os.path.join(REPO_ROOT, "shaders")
     shaders_dst = os.path.join(assets, "Shader")

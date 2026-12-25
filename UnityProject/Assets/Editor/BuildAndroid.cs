@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Android;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -34,7 +35,7 @@ public static class BuildAndroid
             : "1.0." + buildNum;
 
         PlayerSettings.companyName = "KB-retro";
-        PlayerSettings.productName = "País Coronario";
+        PlayerSettings.productName = "Crow Country";
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.kbretro.paiscoronario");
         PlayerSettings.applicationIdentifier = "com.kbretro.paiscoronario";
 
@@ -62,6 +63,7 @@ public static class BuildAndroid
         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
         UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
+        ConfigureAndroidIcons();
 
         string[] scenes = EditorBuildSettings.scenes
             .Where(s => s.enabled)
@@ -78,7 +80,7 @@ public static class BuildAndroid
         {
             string outDir = Path.Combine(Directory.GetCurrentDirectory(), "Builds");
             Directory.CreateDirectory(outDir);
-            outPath = Path.Combine(outDir, $"PaisCoronario-v{versionName}.apk");
+            outPath = Path.Combine(outDir, $"Crow Country v{versionName}.apk");
         }
         else
         {
@@ -114,6 +116,55 @@ public static class BuildAndroid
             throw new Exception("Android build failed: " + report.summary.result);
         }
         Debug.Log($"Build succeeded: {outPath} (v{versionName}, code={buildNum}, {report.summary.totalSize} bytes)");
+    }
+
+    private static Texture2D LoadIconTexture(string assetPath, bool alpha)
+    {
+        TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+        if (ti != null)
+        {
+            ti.textureType = TextureImporterType.Default;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.mipmapEnabled = false;
+            ti.isReadable = true;
+            ti.alphaIsTransparency = alpha;
+            ti.sRGBTexture = true;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.maxTextureSize = 1024;
+            ti.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+    }
+
+    private static void ConfigureAndroidIcons()
+    {
+        AssetDatabase.Refresh();
+
+        Texture2D legacyTex = LoadIconTexture("Assets/AppIcon/app_icon.png", true);
+        Texture2D roundTex = LoadIconTexture("Assets/AppIcon/app_icon_round.png", true);
+        Texture2D bgTex = LoadIconTexture("Assets/AppIcon/app_icon_adaptive_bg.png", false);
+        Texture2D fgTex = LoadIconTexture("Assets/AppIcon/app_icon_adaptive_fg.png", true);
+
+        if (legacyTex == null || roundTex == null || bgTex == null || fgTex == null)
+        {
+            throw new InvalidOperationException("[CrowCountry] Missing Android icon textures in Assets/AppIcon/");
+        }
+
+        PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { legacyTex });
+
+        var legacyIcons = PlayerSettings.GetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Legacy);
+        for (int i = 0; i < legacyIcons.Length; i++) legacyIcons[i].SetTexture(legacyTex);
+        PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Legacy, legacyIcons);
+
+        var roundIcons = PlayerSettings.GetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Round);
+        for (int i = 0; i < roundIcons.Length; i++) roundIcons[i].SetTexture(roundTex);
+        PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Round, roundIcons);
+
+        var adaptiveIcons = PlayerSettings.GetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Adaptive);
+        for (int i = 0; i < adaptiveIcons.Length; i++) adaptiveIcons[i].SetTextures(bgTex, fgTex);
+        PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, AndroidPlatformIconKind.Adaptive, adaptiveIcons);
+
+        Debug.Log("[CrowCountry] Configured Android Default, Legacy, Round, and Adaptive icons.");
     }
 
     private static string GetArg(string name)

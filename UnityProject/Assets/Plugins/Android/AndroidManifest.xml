@@ -10,6 +10,8 @@
 
         <activity
             android:name="es.kbretro.paiscoronario.LanzadorActivity"
+            android:icon="@mipmap/app_icon"
+            android:roundIcon="@mipmap/app_icon_round"
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
