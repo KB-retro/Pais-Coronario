@@ -229,6 +229,42 @@ def main():
             with open(ifsm_path, "w", encoding="utf-8") as f:
                 f.write(itxt)
 
+    # 5e. Stub GogGalaxyManager.cs and patch Rewired ExternalTools.cs for Android
+    gog_path = os.path.join(assets, "Plugins", "Assembly-CSharp-firstpass", "GogGalaxyManager.cs")
+    if os.path.exists(gog_path):
+        with open(gog_path, "w", encoding="utf-8") as f:
+            f.write(
+                "// PAIS_CORONARIO_GOG_STUB\n"
+                "using UnityEngine;\n\n"
+                "[DisallowMultipleComponent]\n"
+                "public class GogGalaxyManager : MonoBehaviour\n"
+                "{\n"
+                "\tpublic string clientID;\n"
+                "\tpublic string clientSecret;\n"
+                "\tprivate static GogGalaxyManager singleton;\n"
+                "\tpublic static GogGalaxyManager Instance => singleton != null ? singleton : new GameObject(\"GogGalaxyManager\").AddComponent<GogGalaxyManager>();\n"
+                "\tpublic static bool IsInitialized() => false;\n"
+                "\tprivate void Awake() { if (singleton != null) { Object.Destroy(base.gameObject); return; } singleton = this; Object.DontDestroyOnLoad(base.gameObject); }\n"
+                "\tprivate void OnDestroy() { if (singleton == this) singleton = null; }\n"
+                "}\n"
+            )
+
+    ext_path = os.path.join(assets, "Plugins", "Assembly-CSharp-firstpass", "Rewired", "Utils", "ExternalTools.cs")
+    if os.path.exists(ext_path):
+        with open(ext_path, "r", encoding="utf-8") as f:
+            ex = f.read()
+        if "PAIS_CORONARIO_REWIRED_ANDROID" not in ex:
+            ex = "// PAIS_CORONARIO_REWIRED_ANDROID\n" + ex
+            ex = ex.replace("using Rewired.Utils.Platforms.Windows;\n", "")
+            ex = ex.replace("using UnityEngine.Windows;\n", "")
+            ex = ex.replace("return Main.GetPlatformInitializer();", "return null;")
+            ex = ex.replace(
+                "UnityEngine.Windows.Input.ForwardRawInput(rawInputHeaderIndices, rawInputDataIndices, indicesCount, rawInputData, rawInputDataSize);",
+                "// Android: no Windows raw input",
+            )
+            with open(ext_path, "w", encoding="utf-8") as f:
+                f.write(ex)
+
     # 6. Remove Windows-only native/managed plugins if present
     for rel in (
         "Plugins/x86_64",
