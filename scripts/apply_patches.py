@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Idempotent patcher for AssetRipper-exported Crow Country Unity project (Android arm64-v8a)."""
+import os
+import shutil
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def copy_if_changed(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with open(src, "rb") as f:
+        data = f.read()
+    if os.path.exists(dst):
+        with open(dst, "rb") as f:
+            if f.read() == data:
+                return False
+    with open(dst, "wb") as f:
+        f.write(data)
+    return True
+
+
+def guard_set_resolution(path):
+    if not os.path.exists(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    if "PAIS_CORONARIO_ANDROID_GUARD" in text:
+        return
+    lines = text.splitlines(keepends=True)
+    out = ["// PAIS_CORONARIO_ANDROID_GUARD\n"]
+    for line in lines:
+        if "Screen.SetResolution(" in line:
+            indent = line[:len(line) - len(line.lstrip())]
+            out.append(f"#if !UNITY_ANDROID\n{line}#endif\n")
+        else:
+            out.append(line)
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(out)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(f"Usage: {sys.argv[0]} <ExportedProject_dir>")
+        sys.exit(1)
+
+    proj = os.path.abspath(sys.argv[1])
+    assets = os.path.join(proj, "Assets")
+
+    # 1. Steamworks Android stubs
+    copy_if_changed(
+        os.path.join(REPO_ROOT, "patches", "SteamworksAPI.cs"),
+        os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "general", "apis", "SteamworksAPI.cs"),
+    )
+    copy_if_changed(
+        os.path.join(REPO_ROOT, "patches", "PMControllerType.cs"),
+        os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "PMControllerType.cs"),
+    )
+
+    # 2. Android runtime bootstrap + touch controls
+    android_dir = os.path.join(assets, "Scripts", "AndroidPort")
+    copy_if_changed(os.path.join(REPO_ROOT, "patches", "AndroidPortBootstrap.cs"), os.path.join(android_dir, "AndroidPortBootstrap.cs"))
+    copy_if_changed(os.path.join(REPO_ROOT, "patches", "CrowCountryTouchControls.cs"), os.path.join(android_dir, "CrowCountryTouchControls.cs"))
+
+    # 3. Editor build & post-processor scripts
+    editor_dir = os.path.join(assets, "Editor")
+    for fname in ("TierSettingsSync.cs", "GradleManifestPostProcessor.cs", "BuildAndroid.cs"):
+        src = os.path.join(REPO_ROOT, "unity-kit", fname)
+        if os.path.exists(src):
+            copy_if_changed(src, os.path.join(editor_dir, fname))
+
+    # 3b. Launcher Java sources (OBB + SAF, Ferrari-Chic style)
+    launcher_src = os.path.join(REPO_ROOT, "launcher", "java", "es", "kbretro", "paiscoronario")
+    launcher_dst = os.path.join(assets, "Plugins", "Android", "java", "es", "kbretro", "paiscoronario")
+    if os.path.isdir(launcher_src):
+        for fname in os.listdir(launcher_src):
+            if fname.endswith(".java"):
+                copy_if_changed(os.path.join(launcher_src, fname), os.path.join(launcher_dst, fname))
+
+    # 4. Reconstructed GLES3 shaders (preserve .meta GUIDs)
+    shaders_src = os.path.join(REPO_ROOT, "shaders")
+    shaders_dst = os.path.join(assets, "Shader")
+    for fname in os.listdir(shaders_src):
+        if fname.endswith(".shader"):
+            copy_if_changed(os.path.join(shaders_src, fname), os.path.join(shaders_dst, fname))
+
+    # 5. Guard Screen.SetResolution on Android
+    guard_set_resolution(os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "general", "resolution", "ResolutionManager.cs"))
+    guard_set_resolution(os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "PMFullscreen.cs"))
+    guard_set_resolution(os.path.join(assets, "Scripts", "Assembly-CSharp", "HutongGames", "PlayMaker", "Actions", "SetScreenResolution.cs"))
+
+    # 5b. Patch CrowCountryCamEffect.cs for native 16:9 / 4:3 aspect ratio + launcher graphics prefs
+    cam_fx_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "crowcountry", "CrowCountryCamEffect.cs")
+    if os.path.exists(cam_fx_path):
+        with open(cam_fx_path, "r", encoding="utf-8") as f:
+            fx = f.read()
+        if "RebuildRenderTexturesForAspect" not in fx:
+            fx = fx.replace(
+                "camRenderTexture1 = new RenderTexture(1248, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);",
+                "RebuildRenderTexturesForAspect((float)Screen.width / Mathf.Max(1, Screen.height));",
+            )
+            for old_line in (
+                "camRenderTexture2 = new RenderTexture(624, 351, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);",
+                "texA550x400 = new RenderTexture(550, 400, 0, RenderTextureFormat.ARGB32);",
+                "texA550x400.filterMode = FilterMode.Point;",
+                "texB1248x702 = new RenderTexture(1248, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);",
+                "texC1248x702 = new RenderTexture(1248, 702, 0);",
+                "texD416x234 = new RenderTexture(416, 234, 0);",
+                "texD416x234.filterMode = FilterMode.Point;",
+            ):
+                fx = fx.replace(old_line, "// [PaisCoronario] moved to RebuildRenderTexturesForAspect")
+            helper = """
+\t\tprivate float _lastAspect = -1f;
+
+\t\tpublic void RebuildRenderTexturesForAspect(float aspect)
+\t\t{
+\t\t\tif (aspect <= 0.1f) aspect = 16f / 9f;
+\t\t\tif (Mathf.Abs(aspect - _lastAspect) < 0.01f && camRenderTexture1 != null) return;
+\t\t\t_lastAspect = aspect;
+\t\t\tif (camRenderTexture1 != null) camRenderTexture1.Release();
+\t\t\tif (camRenderTexture2 != null) camRenderTexture2.Release();
+\t\t\tif (texA550x400 != null) texA550x400.Release();
+\t\t\tif (texB1248x702 != null) texB1248x702.Release();
+\t\t\tif (texC1248x702 != null) texC1248x702.Release();
+\t\t\tif (texD416x234 != null) texD416x234.Release();
+\t\t\tint w1 = Mathf.Max(16, Mathf.RoundToInt(702f * aspect));
+\t\t\tint w2 = Mathf.Max(8, Mathf.RoundToInt(351f * aspect));
+\t\t\tint wA = Mathf.Max(16, Mathf.RoundToInt(400f * aspect));
+\t\t\tint wD = Mathf.Max(8, Mathf.RoundToInt(234f * aspect));
+\t\t\tcamRenderTexture1 = new RenderTexture(w1, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\tcamRenderTexture2 = new RenderTexture(w2, 351, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\ttexA550x400 = new RenderTexture(wA, 400, 0, RenderTextureFormat.ARGB32);
+\t\t\ttexA550x400.filterMode = FilterMode.Point;
+\t\t\ttexB1248x702 = new RenderTexture(w1, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\ttexC1248x702 = new RenderTexture(w1, 702, 0);
+\t\t\ttexD416x234 = new RenderTexture(wD, 234, 0);
+\t\t\ttexD416x234.filterMode = FilterMode.Point;
+\t\t\tif (crtPostProMaterial != null) crtPostProMaterial.SetTexture("_BlurTex", texC1248x702);
+\t\t\tif (crtPostProAlphaMaterial != null) crtPostProAlphaMaterial.SetTexture("_BlurTex", texC1248x702);
+\t\t\tif (camera != null) camera.aspect = aspect;
+\t\t}
+"""
+            fx = fx.replace("private void OnPreCull()", helper + "\n\t\tprivate void OnPreCull()")
+            with open(cam_fx_path, "w", encoding="utf-8") as f:
+                f.write(fx)
+
+    # 6. Remove Windows-only native/managed plugins if present
+    for rel in (
+        "Plugins/x86_64",
+        "Plugins/Facepunch.Steamworks.Win64.dll",
+        "Plugins/GalaxyCSharp.dll",
+        "Plugins/Rewired_Windows.dll",
+        "Plugins/RenderHeads.AVProMovieCapture.Runtime.dll",
+        "Plugins/RenderHeads.AVProMovieCapture.Demos.dll",
+    ):
+        p = os.path.join(assets, rel)
+        if os.path.isdir(p):
+            shutil.rmtree(p)
+        elif os.path.isfile(p):
+            os.remove(p)
+
+    print("Patches applied idempotently to", proj)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,34 @@
+# Unity / Build artifacts (never commit)
+UnityProject/
+Builds/
+Temp/
+Library/
+Logs/
+obj/
+*.apk
+*.aab
+*.obb
+*.unitypackage
+
+# Secrets & licenses (never commit)
+*.keystore
+*.jks
+*.ulf
+*.alf
+.env
+
+# Original game files (never commit copyrighted assets)
+Crow Country*/
+*_Data/
+*.assets
+*.resource
+*.resS
+*.bundle
+level*
+
+# Python / local scratch
+__pycache__/
+*.pyc
+.venv/
+venv/
+scratch/
