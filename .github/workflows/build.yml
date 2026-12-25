@@ -21,41 +21,28 @@ jobs:
 
       - name: Build Android APK with Unity Docker (Playbook 06)
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/build/Android"
-          if [ -n "$UNITY_LICENSE" ]; then
-            printf '%s' "$UNITY_LICENSE" > /tmp/Unity_lic.ulf
-          fi
           docker run --rm \
             -e UNITY_EMAIL -e UNITY_PASSWORD -e GITHUB_RUN_NUMBER \
             -v "$GITHUB_WORKSPACE/UnityProject:/project" \
             -v "$GITHUB_WORKSPACE/build/Android:/out" \
-            ${UNITY_LICENSE:+-v /tmp/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf:ro} \
             unityci/editor:ubuntu-2022.3.49f1-android-3 \
             bash -lc '
               set -e
-              if [ -f /root/.local/share/unity3d/Unity/Unity_lic.ulf ]; then
-                unity-editor -batchmode -nographics -projectPath /project \
-                  -executeMethod BuildAndroid.Build \
-                  -customBuildPath "/out/PaisCoronario-v1.0.${GITHUB_RUN_NUMBER}.apk" \
-                  -logFile - -quit
-              else
-                cleanup() {
-                  unity-editor -batchmode -nographics -returnlicense -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -quit || true
-                }
-                trap cleanup EXIT
-                unity-editor -batchmode -nographics -projectPath /project \
-                  -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
-                  -executeMethod BuildAndroid.Build \
-                  -customBuildPath "/out/PaisCoronario-v1.0.${GITHUB_RUN_NUMBER}.apk" \
-                  -logFile - -quit
-              fi
+              cleanup() {
+                unity-editor -batchmode -nographics -returnlicense -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -quit || true
+              }
+              trap cleanup EXIT
+              unity-editor -batchmode -nographics -projectPath /project \
+                -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+                -executeMethod BuildAndroid.Build \
+                -customBuildPath "/out/PaisCoronario-v1.0.${GITHUB_RUN_NUMBER}.apk" \
+                -logFile - -quit
             '
-          rm -f /tmp/Unity_lic.ulf
 
       - name: Sign APK with persistent keystore (Playbook 06)
         if: ${{ env.HAS_KEYSTORE == 'true' }}
