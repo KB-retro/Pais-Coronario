@@ -169,6 +169,28 @@ def main():
             with open(cam_fx_path, "w", encoding="utf-8") as f:
                 f.write(fx)
 
+    # 5c. Patch CrowCountrySave.cs to use persistentDataPath/Saves on Android
+    save_cs_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "CrowCountrySave.cs")
+    if os.path.exists(save_cs_path):
+        with open(save_cs_path, "r", encoding="utf-8") as f:
+            sv = f.read()
+        if "PAIS_CORONARIO_SAVE_PATH" not in sv:
+            sv = "// PAIS_CORONARIO_SAVE_PATH\n" + sv
+            sv = sv.replace(
+                'filePath = "Saves/" + filePath;',
+                'string savesDir = System.IO.Path.Combine(Application.persistentDataPath, "Saves");\n\t\t\tfilePath = System.IO.Path.Combine(savesDir, filePath);',
+            )
+            sv = sv.replace(
+                'if (!Directory.Exists("Saves"))',
+                'if (!Directory.Exists(savesDir))',
+            )
+            sv = sv.replace(
+                'Directory.CreateDirectory("Saves");',
+                'Directory.CreateDirectory(savesDir);',
+            )
+            with open(save_cs_path, "w", encoding="utf-8") as f:
+                f.write(sv)
+
     # 6. Remove Windows-only native/managed plugins if present
     for rel in (
         "Plugins/x86_64",

@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -6,15 +5,12 @@ using UnityEngine.SceneManagement;
 namespace PaisCoronario.AndroidPort
 {
     /// <summary>
-    /// Escena Boot (índice 0): comprueba el manifiesto local, los datos importados vía SAF
+    /// Escena Boot (índice 0): comprueba el estado de los datos importados
     /// y carga la primera escena del juego si está incluida en el build.
     /// </summary>
     public class BootLoader : MonoBehaviour
     {
         private string _statusLine;
-        private string _safUri = "";
-        private int _targetFps = 60;
-        private int _aspectMode;
         private GUIStyle _titleStyle;
         private GUIStyle _bodyStyle;
         private GUIStyle _btnStyle;
@@ -40,28 +36,29 @@ namespace PaisCoronario.AndroidPort
                 return;
             }
 
-            _targetFps = AndroidPortBootstrap.ReadLauncherInt("PC_TargetFps", 60);
-            _aspectMode = AndroidPortBootstrap.ReadLauncherInt("PC_AspectMode", 0);
-            _safUri = ReadLauncherString("PC_SafTreeUri", "");
-            int dataReady = ReadLauncherBool("PC_DataReady", false) ? 1 : 0;
+            int targetFps = AndroidPortBootstrap.ReadLauncherInt("PC_TargetFps", 60);
+            int aspectMode = AndroidPortBootstrap.ReadLauncherInt("PC_AspectMode", 0);
+            bool dataReady = AndroidPortBootstrap.ReadLauncherBool("PC_DataReady", false);
+            string source = AndroidPortBootstrap.ReadLauncherString("PC_DataSource", "");
+            string srcLabel = source == "zip" ? "Archivo ZIP" : (source == "dir" ? "Carpeta PC" : "Pendiente");
+            string aspectDesc = aspectMode == 1 ? "Forzado 16:9" : (aspectMode == 2 ? "Forzado 4:3" : "Auto 16:9 / 4:3");
 
             string manifestPath = Path.Combine(Application.streamingAssetsPath, "manifest.tsv");
-            string aspectDesc = _aspectMode == 1 ? "Forzado 16:9" : (_aspectMode == 2 ? "Forzado 4:3" : "Auto 16:9 / 4:3");
             _statusLine =
                 $"Versión: {Application.version}\n" +
                 $"Resolución: {Screen.width}x{Screen.height} ({aspectDesc})\n" +
-                $"FPS objetivo: {_targetFps}\n" +
-                $"Datos PC (SAF): {(dataReady == 1 ? "Carpeta vinculada" : "Pendiente")}\n" +
-                (string.IsNullOrEmpty(_safUri) ? "" : $"URI SAF: {_safUri}\n") +
+                $"FPS objetivo: {targetFps}\n" +
+                $"Datos PC: {(dataReady ? "Importados (" + srcLabel + ")" : "Pendiente")}\n" +
                 $"Escenas en APK: {SceneManager.sceneCountInBuildSettings} (solo Boot)\n" +
-                $"Manifiesto: {manifestPath}";
+                $"Manifiesto: {manifestPath}\n\n" +
+                "Este APK todavía solo contiene el lanzador y la escena Boot (sin las 63 escenas del juego).";
 
-            Debug.Log("[PaisCoronario] Boot ready.\n" + _statusLine);
+            Debug.Log("[CrowCountry] Boot ready.\n" + _statusLine);
         }
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.JoystickButton1))
             {
                 Application.Quit();
             }
@@ -98,58 +95,24 @@ namespace PaisCoronario.AndroidPort
             _bodyStyle.fontSize = Mathf.Max(14, Mathf.RoundToInt(minDim * 0.028f));
             _btnStyle.fontSize = Mathf.Max(15, Mathf.RoundToInt(minDim * 0.032f));
 
-            float boxW = Mathf.Min(w * 0.82f, 920f);
-            float boxH = Mathf.Min(h * 0.70f, 520f);
+            float boxW = Mathf.Min(w * 0.84f, 940f);
+            float boxH = Mathf.Min(h * 0.72f, 540f);
             var box = new Rect((w - boxW) * 0.5f, (h - boxH) * 0.5f, boxW, boxH);
 
-            GUI.color = new Color(0.06f, 0.07f, 0.11f, 0.92f);
+            GUI.color = new Color(0.06f, 0.07f, 0.11f, 0.94f);
             GUI.Box(box, GUIContent.none);
             GUI.color = Color.white;
 
             GUI.Label(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, minDim * 0.09f), "CROW COUNTRY — BOOT", _titleStyle);
-            GUI.Label(new Rect(box.x + 28f, box.y + minDim * 0.12f, box.width - 56f, box.height - minDim * 0.25f), _statusLine ?? "", _bodyStyle);
+            GUI.Label(new Rect(box.x + 28f, box.y + minDim * 0.12f, box.width - 56f, box.height - minDim * 0.26f), _statusLine ?? "", _bodyStyle);
 
             float btnW = Mathf.Min(box.width * 0.55f, 340f);
-            float btnH = Mathf.Max(44f, minDim * 0.09f);
+            float btnH = Mathf.Max(46f, minDim * 0.095f);
             var btnRect = new Rect((w - btnW) * 0.5f, box.yMax - btnH - 22f, btnW, btnH);
             if (GUI.Button(btnRect, "Volver al Lanzador", _btnStyle))
             {
                 Application.Quit();
             }
-        }
-
-        private static bool ReadLauncherBool(string key, bool fallback)
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            try
-            {
-                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
-                {
-                    return prefs.Call<bool>("getBoolean", key, fallback);
-                }
-            }
-            catch (Exception) { }
-#endif
-            return fallback;
-        }
-
-        private static string ReadLauncherString(string key, string fallback)
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            try
-            {
-                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
-                {
-                    return prefs.Call<string>("getString", key, fallback) ?? fallback;
-                }
-            }
-            catch (Exception) { }
-#endif
-            return fallback;
         }
     }
 }

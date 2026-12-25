@@ -1,113 +1,334 @@
 package es.kbretro.paiscoronario;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Opciones del lanzador: Controles táctiles, FPS y Aspect Ratio (16:9 / 4:3 automático). */
+/** Opciones por secciones (Juego, Imagen, Controles, Créditos) estilo Ferrari-Chic.
+ *  Con mando: arriba/abajo elige, izquierda/derecha o Ⓐ cambia, L1/R1 cambia de
+ *  sección y Ⓑ vuelve. «Calidad gráfica» abre directamente la sección Imagen. */
 public final class OpcionesActivity extends Activity {
-    private Button btnTouch, btnFps, btnAspect, btnMusica;
+    static final String SECCION = "seccion";
+    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Créditos" };
+
+    private int seccion;
+    private LinearLayout pestanas, filas;
+    private ImageView fondo;
+
+    private interface Valor {
+        int leer();
+        void poner(int v);
+    }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        seccion = getIntent().getIntExtra(SECCION, 0);
 
-        LinearLayout raiz = new LinearLayout(this);
-        raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setGravity(Gravity.CENTER);
+        FrameLayout raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
-        raiz.setPadding(Estilo.dp(this, 24), Estilo.dp(this, 24), Estilo.dp(this, 24), Estilo.dp(this, 24));
 
-        TextView titulo = Estilo.texto(this, "OPCIONES", 22, Estilo.AMBAR, true);
-        titulo.setPadding(0, 0, 0, Estilo.dp(this, 16));
-        raiz.addView(titulo);
+        fondo = new ImageView(this);
+        fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        int bgId = getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName());
+        if (bgId != 0) fondo.setImageResource(bgId);
+        fondo.setAlpha(0.35f);
+        raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Estilo.panel(this));
-        panel.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 16), Estilo.dp(this, 18), Estilo.dp(this, 16));
+        int p = Estilo.dp(this, 14);
+        panel.setPadding(p, p, p, p);
 
-        btnTouch = Estilo.boton(this, "", false);
-        btnTouch.setOnClickListener(v -> {
-            Ajustes.setTouchMode(this, (Ajustes.touchMode(this) + 1) % 3);
-            refrescar();
-        });
-        panel.addView(btnTouch, lp());
+        pestanas = new LinearLayout(this);
+        pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
+        pestanas.setClipChildren(false);
+        pestanas.setClipToPadding(false);
+        pestanas.setPadding(0, Estilo.dp(this, 6), 0, Estilo.dp(this, 6));
+        panel.addView(pestanas);
 
-        btnFps = Estilo.boton(this, "", false);
-        btnFps.setOnClickListener(v -> {
-            int cur = Ajustes.targetFps(this);
-            int next = (cur == 30) ? 60 : (cur == 60 ? 120 : 30);
-            Ajustes.setTargetFps(this, next);
-            refrescar();
-        });
-        panel.addView(btnFps, lp());
+        ScrollView desplazar = new ScrollView(this);
+        desplazar.setFocusable(false);
+        filas = new LinearLayout(this);
+        filas.setOrientation(LinearLayout.VERTICAL);
+        filas.setClipChildren(false);
+        filas.setClipToPadding(false);
+        int fp = Estilo.dp(this, 12);
+        filas.setPadding(fp, Estilo.dp(this, 8), fp, Estilo.dp(this, 8));
+        desplazar.addView(filas);
 
-        btnAspect = Estilo.boton(this, "", false);
-        btnAspect.setOnClickListener(v -> {
-            Ajustes.setAspectMode(this, (Ajustes.aspectMode(this) + 1) % 3);
-            refrescar();
-        });
-        panel.addView(btnAspect, lp());
+        LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
+        lpd.topMargin = Estilo.dp(this, 10);
+        panel.addView(desplazar, lpd);
 
-        btnMusica = Estilo.boton(this, "", false);
-        btnMusica.setOnClickListener(v -> {
-            Ajustes.setMusicaLanzador(this, !Ajustes.musicaLanzador(this));
-            MusicaLanzador.actualizar(this);
-            refrescar();
-        });
-        panel.addView(btnMusica, lp());
+        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TENUE, false);
+        ayuda.setGravity(Gravity.CENTER);
+        panel.addView(ayuda);
 
-        Button volver = Estilo.boton(this, "Volver", true);
-        volver.setOnClickListener(v -> finish());
-        panel.addView(volver, new LinearLayout.LayoutParams(Estilo.dp(this, 320), -2));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+        int m = Estilo.dp(this, 22);
+        lp.setMargins(m * 2, m, m * 2, m);
+        raiz.addView(panel, lp);
 
-        raiz.addView(panel);
         setContentView(raiz);
-        refrescar();
-        btnTouch.requestFocus();
+        Estilo.pantallaCompleta(this);
+        mostrar();
+    }
+
+    private void mostrar() {
+        pestanas.removeAllViews();
+        for (int i = 0; i < SECCIONES.length; i++) {
+            final int n = i;
+            TextView t = Estilo.texto(this, SECCIONES[i], 15, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            t.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 6), Estilo.dp(this, 12), Estilo.dp(this, 6));
+            if (i == seccion) {
+                t.setBackground(Estilo.fondo(this, Color.argb(170, 196, 44, 58), 12));
+            }
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.setMargins(Estilo.dp(this, 4), 0, Estilo.dp(this, 4), 0);
+            t.setOnClickListener(v -> { seccion = n; mostrar(); });
+            Estilo.foco(t, 12);
+            pestanas.addView(t, tp);
+        }
+
+        filas.removeAllViews();
+        final Context c = this;
+        switch (seccion) {
+            case 0:
+                fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
+                String src = Ajustes.dataSource(c);
+                String estadoDatos = Ajustes.datosImportados(c)
+                        ? ("Importados desde " + ("zip".equals(src) ? "archivo ZIP" : "carpeta PC"))
+                        : "Todavía no se han importado los datos de PC.";
+                nota("Datos de PC: " + estadoDatos);
+                restablecer();
+                break;
+
+            case 1:
+                fila("Relación de aspecto",
+                        new String[] { "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3" },
+                        new PrefValor(c, PrefValor.ASPECT));
+                fila("Frecuencia objetivo",
+                        new String[] { "30 FPS", "60 FPS", "120 FPS" },
+                        new PrefValor(c, PrefValor.FPS));
+                fila("Filtro CRT", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
+                fila("Dithering PSX", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
+                restablecer();
+                break;
+
+            case 2:
+                fila("Controles táctiles",
+                        new String[] { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" },
+                        new PrefValor(c, PrefValor.TOUCH));
+                nota("Mando físico: " + (Estilo.hayMando() ? "Detectado" : "No detectado (táctil disponible automáticamente)"));
+                restablecer();
+                break;
+
+            default:
+                nota("Crow Country · Android Port · versión " + version() + "\n"
+                        + "KB-retro · Lanzador estilo Ferrari-Chic\n\n"
+                        + "Sin assets con copyright en la APK.\n"
+                        + "Los datos del juego y la banda sonora se importan desde tu copia legal de PC.");
+                break;
+        }
+        if (filas.getChildCount() > 0) filas.getChildAt(0).requestFocus();
+    }
+
+    private static final class PrefValor implements Valor {
+        static final int MUSICA = 0;
+        static final int ASPECT = 1;
+        static final int FPS = 2;
+        static final int CRT = 3;
+        static final int DITHER = 4;
+        static final int TOUCH = 5;
+        private static final int[] FPS_VALS = { 30, 60, 120 };
+
+        private final Context c;
+        private final int tipo;
+
+        PrefValor(Context c, int tipo) {
+            this.c = c;
+            this.tipo = tipo;
+        }
+
+        @Override public int leer() {
+            switch (tipo) {
+                case MUSICA: return Ajustes.musicaLanzador(c) ? 1 : 0;
+                case ASPECT: return Math.max(0, Math.min(2, Ajustes.aspectMode(c)));
+                case FPS: {
+                    int cur = Ajustes.targetFps(c);
+                    for (int i = 0; i < FPS_VALS.length; i++) if (FPS_VALS[i] == cur) return i;
+                    return 1;
+                }
+                case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
+                case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
+                case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
+                default: return 0;
+            }
+        }
+
+        @Override public void poner(int v) {
+            switch (tipo) {
+                case MUSICA:
+                    Ajustes.setMusicaLanzador(c, v == 1);
+                    MusicaLanzador.actualizar(c);
+                    break;
+                case ASPECT:
+                    Ajustes.setAspectMode(c, v);
+                    break;
+                case FPS:
+                    Ajustes.setTargetFps(c, FPS_VALS[v]);
+                    break;
+                case CRT:
+                    Ajustes.setCrtFilter(c, v == 1);
+                    break;
+                case DITHER:
+                    Ajustes.setPsxDither(c, v == 1);
+                    break;
+                case TOUCH:
+                    Ajustes.setTouchMode(c, v);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private void fila(String nombre, final String[] textos, final Valor valor) {
+        LinearLayout f = new LinearLayout(this);
+        f.setGravity(Gravity.CENTER_VERTICAL);
+        int p = Estilo.dp(this, 10);
+        f.setPadding(p * 2, p, p * 2, p);
+        f.setBackground(Estilo.fondo(this, Color.argb(135, 34, 40, 56), 12));
+        TextView t = Estilo.texto(this, nombre, 15, Estilo.TEXTO, false);
+        f.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView v = Estilo.texto(this, "", 15, Estilo.CIAN, true);
+        f.addView(v);
+        final Runnable pintar = () -> {
+            int idx = Math.max(0, Math.min(textos.length - 1, valor.leer()));
+            v.setText("◀  " + textos[idx] + "  ▶");
+        };
+        pintar.run();
+        f.setTag(new Object[] { textos, valor, pintar });
+        f.setOnClickListener(view -> cambiar(view, 1));
+        Estilo.foco(f, 12);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Estilo.dp(this, 6);
+        filas.addView(f, lp);
+    }
+
+    private static void cambiar(View fila, int paso) {
+        Object tag = fila.getTag();
+        if (!(tag instanceof Object[])) return;
+        Object[] o = (Object[]) tag;
+        String[] textos = (String[]) o[0];
+        Valor valor = (Valor) o[1];
+        int n = textos.length;
+        valor.poner(((valor.leer() + paso) % n + n) % n);
+        ((Runnable) o[2]).run();
+    }
+
+    private void nota(String texto) {
+        TextView t = Estilo.texto(this, texto, 13, Estilo.TENUE, false);
+        t.setPadding(Estilo.dp(this, 20), Estilo.dp(this, 10), Estilo.dp(this, 20), Estilo.dp(this, 8));
+        filas.addView(t);
+    }
+
+    private void restablecer() {
+        Button b = Estilo.boton(this, "Restablecer esta sección", false);
+        b.setOnClickListener(v -> {
+            SharedPreferences.Editor e = Ajustes.prefs(this).edit();
+            switch (seccion) {
+                case 0:
+                    e.remove(Ajustes.K_MUSICA);
+                    break;
+                case 1:
+                    e.remove(Ajustes.K_ASPECT)
+                     .remove(Ajustes.K_TARGET_FPS)
+                     .remove(Ajustes.K_CRT_FILTER)
+                     .remove(Ajustes.K_PSX_DITHER);
+                    break;
+                case 2:
+                    e.remove(Ajustes.K_TOUCH_MODE);
+                    break;
+                default:
+                    break;
+            }
+            e.apply();
+            Ajustes.sincronizarArchivo(this);
+            MusicaLanzador.actualizar(this);
+            mostrar();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = Estilo.dp(this, 10);
+        filas.addView(b, lp);
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "?";
+        }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN;
+        View foco = getCurrentFocus();
+        if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (abajo) {
+                seccion = (seccion + (k == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : SECCIONES.length - 1)) % SECCIONES.length;
+                mostrar();
+            }
+            return true;
+        }
+        if ((k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
+                && foco != null && foco.getTag() instanceof Object[]) {
+            if (abajo) cambiar(foco, k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_BUTTON_A) {
+            if (!abajo && foco != null) foco.performClick();
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK) {
+            if (!abajo) finish();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
         MusicaLanzador.entrar(this);
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
+    protected void onStop() {
         MusicaLanzador.salir();
-    }
-
-    private LinearLayout.LayoutParams lp() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Estilo.dp(this, 320), -2);
-        p.bottomMargin = Estilo.dp(this, 10);
-        return p;
-    }
-
-    private void refrescar() {
-        String[] modosTouch = { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" };
-        btnTouch.setText("Controles táctiles: " + modosTouch[Ajustes.touchMode(this) % 3]);
-
-        btnFps.setText("Frecuencia objetivo: " + Ajustes.targetFps(this) + " FPS");
-
-        String[] modosAspect = { "Automático (16:9 / 4:3 nativo)", "Forzar 16:9", "Forzar 4:3" };
-        btnAspect.setText("Relación de aspecto: " + modosAspect[Ajustes.aspectMode(this) % 3]);
-
-        btnMusica.setText("Música del lanzador: " + (Ajustes.musicaLanzador(this) ? "Sí" : "No"));
+        super.onStop();
     }
 
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
+    public void onWindowFocusChanged(boolean tiene) {
+        super.onWindowFocusChanged(tiene);
+        if (tiene) Estilo.pantallaCompleta(this);
     }
 }

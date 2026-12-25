@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using UnityEngine;
@@ -74,9 +76,47 @@ namespace PaisCoronario.AndroidPort
 #endif
         }
 
+        private static Dictionary<string, string> ReadLauncherProps()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var filesDir = activity.Call<AndroidJavaObject>("getFilesDir"))
+                {
+                    string path = Path.Combine(filesDir.Call<string>("getAbsolutePath"), "pais_coronario_prefs.properties");
+                    if (File.Exists(path))
+                    {
+                        var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+                        string[] lines = File.ReadAllLines(path);
+                        for (int i = 0; i < lines.Length; i++)
+                        {
+                            string line = lines[i];
+                            if (string.IsNullOrEmpty(line)) continue;
+                            int eq = line.IndexOf('=');
+                            if (eq > 0)
+                            {
+                                dict[line.Substring(0, eq)] = line.Substring(eq + 1);
+                            }
+                        }
+                        return dict;
+                    }
+                }
+            }
+            catch (Exception) { }
+#endif
+            return null;
+        }
+
         public static int ReadLauncherInt(string key, int fallback)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            var props = ReadLauncherProps();
+            if (props != null && props.TryGetValue(key, out string val) && int.TryParse(val, out int parsed))
+            {
+                return parsed;
+            }
             try
             {
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
@@ -84,6 +124,50 @@ namespace PaisCoronario.AndroidPort
                 using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
                 {
                     return prefs.Call<int>("getInt", key, fallback);
+                }
+            }
+            catch (Exception) { }
+#endif
+            return fallback;
+        }
+
+        public static bool ReadLauncherBool(string key, bool fallback)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var props = ReadLauncherProps();
+            if (props != null && props.TryGetValue(key, out string val) && bool.TryParse(val, out bool parsed))
+            {
+                return parsed;
+            }
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
+                {
+                    return prefs.Call<bool>("getBoolean", key, fallback);
+                }
+            }
+            catch (Exception) { }
+#endif
+            return fallback;
+        }
+
+        public static string ReadLauncherString(string key, string fallback)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var props = ReadLauncherProps();
+            if (props != null && props.TryGetValue(key, out string val))
+            {
+                return val ?? fallback;
+            }
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
+                {
+                    return prefs.Call<string>("getString", key, fallback) ?? fallback;
                 }
             }
             catch (Exception) { }

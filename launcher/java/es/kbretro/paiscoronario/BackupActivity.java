@@ -1,82 +1,281 @@
 package es.kbretro.paiscoronario;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Exportar / importar partidas guardadas vía SAF (con copia .bak automática). */
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/** Copia de seguridad y restauración real en .zip de las partidas guardadas
+ *  (carpeta Saves/ y archivos SmoothSave* en persistentDataPath), estilo Ferrari-Chic. */
 public final class BackupActivity extends Activity {
-    private static final int REQ_EXPORT = 2001;
-    private static final int REQ_IMPORT = 2002;
+    private static final int EXPORTAR = 2001;
+    private static final int IMPORTAR = 2002;
+    private TextView info;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
 
-        LinearLayout raiz = new LinearLayout(this);
-        raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setGravity(Gravity.CENTER);
+        FrameLayout raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
-        raiz.setPadding(Estilo.dp(this, 24), Estilo.dp(this, 24), Estilo.dp(this, 24), Estilo.dp(this, 24));
 
-        TextView titulo = Estilo.texto(this, "BACKUP DE PARTIDAS", 22, Estilo.AMBAR, true);
-        titulo.setPadding(0, 0, 0, Estilo.dp(this, 16));
-        raiz.addView(titulo);
+        ImageView fondo = new ImageView(this);
+        fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        int bgId = getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName());
+        if (bgId != 0) fondo.setImageResource(bgId);
+        fondo.setAlpha(0.35f);
+        raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         panel.setBackground(Estilo.panel(this));
-        panel.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 16), Estilo.dp(this, 18), Estilo.dp(this, 16));
+        int p = Estilo.dp(this, 20);
+        panel.setPadding(p, p, p, p);
 
-        Button exportar = Estilo.boton(this, "Exportar partidas (SAF)", false);
+        TextView titulo = Estilo.texto(this, "Backup de partidas", 22, Estilo.TEXTO, true);
+        titulo.setShadowLayer(8, 0, 0, Estilo.CARMESI);
+        panel.addView(titulo);
+
+        info = Estilo.texto(this, "", 14, Estilo.TENUE, false);
+        info.setGravity(Gravity.CENTER);
+        info.setPadding(0, p / 2, 0, p / 2);
+        panel.addView(info);
+
+        Button exportar = Estilo.boton(this, "Hacer copia (.zip)", true);
         exportar.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            i.putExtra("android.provider.extra.SHOW_ADVANCED", true);
-            startActivityForResult(i, REQ_EXPORT);
+            String nombre = "CrowCountry-partidas-"
+                    + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new Date()) + ".zip";
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/zip")
+                        .putExtra(Intent.EXTRA_TITLE, nombre), EXPORTAR);
+            } catch (Exception e) {
+                Toast.makeText(this, "Error abriendo selector: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
         });
-        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(Estilo.dp(this, 300), -2);
-        p1.bottomMargin = Estilo.dp(this, 10);
-        panel.addView(exportar, p1);
 
-        Button importar = Estilo.boton(this, "Importar partidas (SAF)", false);
+        Button importar = Estilo.boton(this, "Restaurar una copia", false);
         importar.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            i.putExtra("android.provider.extra.SHOW_ADVANCED", true);
-            startActivityForResult(i, REQ_IMPORT);
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*"), IMPORTAR);
+            } catch (Exception e) {
+                Toast.makeText(this, "Error abriendo selector: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
         });
-        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(Estilo.dp(this, 300), -2);
-        p2.bottomMargin = Estilo.dp(this, 10);
-        panel.addView(importar, p2);
 
-        Button volver = Estilo.boton(this, "Volver", true);
+        Button volver = Estilo.boton(this, "✕ Volver", false);
         volver.setOnClickListener(v -> finish());
-        panel.addView(volver, new LinearLayout.LayoutParams(Estilo.dp(this, 300), -2));
 
-        raiz.addView(panel);
+        for (Button x : new Button[] { exportar, importar, volver }) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Estilo.dp(this, 280), -2);
+            lp.topMargin = Estilo.dp(this, 10);
+            panel.addView(x, lp);
+        }
+
+        raiz.addView(panel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(raiz);
+        Estilo.pantallaCompleta(this);
+        resumen();
         exportar.requestFocus();
     }
 
-    @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (res == RESULT_OK && data != null && data.getData() != null) {
-            Toast.makeText(this, req == REQ_EXPORT ? "Carpeta de backup seleccionada." : "Carpeta de importación seleccionada.", Toast.LENGTH_SHORT).show();
+    private void resumen() {
+        int[] n = { 0 };
+        long[] bytes = { 0 };
+        contar(Ajustes.carpetaSaves(this), n, bytes);
+        File[] raizFiles = Ajustes.carpetaPersistente(this).listFiles();
+        if (raizFiles != null) {
+            for (File f : raizFiles) {
+                if (f.isFile() && f.getName().startsWith("SmoothSave")) {
+                    n[0]++;
+                    bytes[0] += f.length();
+                }
+            }
+        }
+        info.setText(n[0] == 0
+                ? "Todavía no hay partidas guardadas."
+                : n[0] + " archivos de partidas (" + Math.max(1, bytes[0] / 1024) + " KB)");
+    }
+
+    private static void contar(File f, int[] n, long[] bytes) {
+        if (f == null || !f.exists()) return;
+        File[] hijos = f.listFiles();
+        if (hijos == null) return;
+        for (File h : hijos) {
+            if (h.isDirectory()) contar(h, n, bytes);
+            else {
+                n[0]++;
+                bytes[0] += h.length();
+            }
         }
     }
 
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+    protected void onActivityResult(int pedido, int resultado, Intent datos) {
+        super.onActivityResult(pedido, resultado, datos);
+        if (resultado != RESULT_OK || datos == null || datos.getData() == null) return;
+        final Uri uri = datos.getData();
+        try {
+            if (pedido == EXPORTAR) {
+                exportar(uri);
+                Toast.makeText(this, "Copia guardada", Toast.LENGTH_LONG).show();
+                resumen();
+            } else if (pedido == IMPORTAR) {
+                new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle("Restaurar copia")
+                        .setMessage("Se sustituyen las partidas actuales por las de la copia.")
+                        .setPositiveButton("Restaurar", (d, w) -> {
+                            try {
+                                int n = importar(uri);
+                                Toast.makeText(this, "Copia restaurada (" + n + " archivos)", Toast.LENGTH_LONG).show();
+                            } catch (IOException e) {
+                                Toast.makeText(this, "No se pudo restaurar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            }
+                            resumen();
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        } catch (IOException e) {
+            Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void exportar(Uri uri) throws IOException {
+        try (OutputStream o = getContentResolver().openOutputStream(uri);
+             ZipOutputStream zip = new ZipOutputStream(o)) {
+            if (o == null) throw new IOException("No se pudo abrir el archivo de salida.");
+            anadir(zip, Ajustes.carpetaSaves(this), "Saves/");
+            File[] raizFiles = Ajustes.carpetaPersistente(this).listFiles();
+            if (raizFiles != null) {
+                for (File f : raizFiles) {
+                    if (f.isFile() && f.getName().startsWith("SmoothSave")) {
+                        anadir(zip, f, f.getName());
+                    }
+                }
+            }
+            zip.finish();
+        }
+    }
+
+    private static void anadir(ZipOutputStream zip, File f, String ruta) throws IOException {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] hijos = f.listFiles();
+            if (hijos == null) return;
+            for (File h : hijos) {
+                anadir(zip, h, ruta + h.getName() + (h.isDirectory() ? "/" : ""));
+            }
+        } else {
+            zip.putNextEntry(new ZipEntry(ruta));
+            byte[] buf = new byte[16 * 1024];
+            try (FileInputStream in = new FileInputStream(f)) {
+                int n;
+                while ((n = in.read(buf)) > 0) zip.write(buf, 0, n);
+            }
+            zip.closeEntry();
+        }
+    }
+
+    private int importar(Uri uri) throws IOException {
+        File base = Ajustes.carpetaPersistente(this);
+        String baseCanon = base.getCanonicalPath() + File.separator;
+        int restaurados = 0;
+        byte[] buf = new byte[16 * 1024];
+        try (InputStream raw = getContentResolver().openInputStream(uri)) {
+            if (raw == null) throw new IOException("No se pudo abrir la copia.");
+            try (ZipInputStream zip = new ZipInputStream(raw)) {
+                ZipEntry e;
+                while ((e = zip.getNextEntry()) != null) {
+                    if (e.isDirectory()) {
+                        zip.closeEntry();
+                        continue;
+                    }
+                    String nombre = e.getName().replace('\\', '/');
+                    if (nombre.startsWith("Saves/") || nombre.startsWith("SmoothSave")) {
+                        File destino = new File(base, nombre);
+                        String canon = destino.getCanonicalPath();
+                        if (!canon.startsWith(baseCanon)) {
+                            throw new IOException("Ruta inválida en el ZIP: " + nombre);
+                        }
+                        File parent = destino.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+                        try (OutputStream out = new FileOutputStream(destino)) {
+                            int n;
+                            while ((n = zip.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        restaurados++;
+                    }
+                    zip.closeEntry();
+                }
+            }
+        }
+        if (restaurados == 0) {
+            throw new IOException("El ZIP no contiene archivos Saves/ ni SmoothSave.");
+        }
+        return restaurados;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (k == KeyEvent.KEYCODE_BUTTON_A) {
+            View v = getCurrentFocus();
+            if (!abajo && v != null) v.performClick();
             return true;
         }
-        return super.onKeyDown(keyCode, event);
+        if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK) {
+            if (!abajo) finish();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        MusicaLanzador.entrar(this);
+    }
+
+    @Override
+    protected void onStop() {
+        MusicaLanzador.salir();
+        super.onStop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean tiene) {
+        super.onWindowFocusChanged(tiene);
+        if (tiene) Estilo.pantallaCompleta(this);
     }
 }
