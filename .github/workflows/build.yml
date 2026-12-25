@@ -19,30 +19,20 @@ jobs:
           restore-keys: |
             Library-Android-
 
-      - name: Build Android APK with Unity Docker (Playbook 06)
+      - name: Build Android APK with GameCI
+        uses: game-ci/unity-builder@v4
         env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/build/Android"
-          docker run --rm \
-            -e UNITY_EMAIL -e UNITY_PASSWORD -e GITHUB_RUN_NUMBER \
-            -v "$GITHUB_WORKSPACE/UnityProject:/project" \
-            -v "$GITHUB_WORKSPACE/build/Android:/out" \
-            unityci/editor:ubuntu-2022.3.49f1-android-3 \
-            bash -lc '
-              set -e
-              cleanup() {
-                unity-editor -batchmode -nographics -returnlicense -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -quit || true
-              }
-              trap cleanup EXIT
-              unity-editor -batchmode -nographics -projectPath /project \
-                -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
-                -executeMethod BuildAndroid.Build \
-                -customBuildPath "/out/PaisCoronario-v1.0.${GITHUB_RUN_NUMBER}.apk" \
-                -logFile - -quit
-            '
+        with:
+          unityVersion: 2022.3.49f1
+          targetPlatform: Android
+          projectPath: UnityProject
+          buildMethod: BuildAndroid.Build
+          androidExportType: androidPackage
+          androidTargetSdkVersion: AndroidApiLevel34
 
       - name: Sign APK with persistent keystore (Playbook 06)
         if: ${{ env.HAS_KEYSTORE == 'true' }}
