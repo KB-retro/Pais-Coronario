@@ -32,6 +32,30 @@ jobs:
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
 
+      - name: Sign APK with persistent keystore (Playbook 06)
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
+        env:
+          HAS_KEYSTORE: ${{ secrets.MOD_KEYSTORE_B64 != '' }}
+          MOD_KEYSTORE_B64: ${{ secrets.MOD_KEYSTORE_B64 }}
+          MOD_KEYSTORE_PASSWORD: ${{ secrets.MOD_KEYSTORE_PASSWORD }}
+        run: |
+          APK=$(ls build/Android/*.apk | head -n 1)
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "$MOD_KEYSTORE_B64" | base64 -d > /tmp/mod.keystore
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" /tmp/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --ks /tmp/mod.keystore \
+            --ks-key-alias mod \
+            --ks-pass "pass:$MOD_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$MOD_KEYSTORE_PASSWORD" \
+            --out "$APK" \
+            /tmp/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$APK"
+          rm -f /tmp/mod.keystore /tmp/aligned.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
