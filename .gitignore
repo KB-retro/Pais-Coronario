@@ -1,8 +1,12 @@
 # Unity / Build artifacts (never commit)
-UnityProject/
-Builds/
-Temp/
+UnityProject/Library/
+UnityProject/Temp/
+UnityProject/Logs/
+UnityProject/obj/
+UnityProject/Builds/
 Library/
+Temp/
+Builds/
 Logs/
 obj/
 *.apk

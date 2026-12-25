@@ -1,0 +1,147 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!78 &1
+TagManager:
+  serializedVersion: 2
+  tags:
+  - ICE
+  - hurt 1
+  - hurt whack
+  - hurt bump
+  - water
+  - hurt all
+  - SPLASH
+  - LOOK HINGE
+  - TALK HINGE
+  - THOUGHT BUBBLE
+  - RESOLVED
+  - enemy
+  - soft
+  - brittle
+  - punch
+  - damage 1
+  - damage 2
+  - damage 3
+  - sharp
+  - heal
+  - SOFT WALLS
+  - SOFT WALL L
+  - SOFT FLOOR
+  - SOFT WALL R
+  - SOFT CEIL
+  - square
+  - circle
+  - tri
+  - dia
+  - RHYME1
+  - RHYME2
+  - RHYME1b
+  - RHYME2b
+  - object
+  - ball
+  - piano
+  - glasses
+  - foods
+  - harp
+  - p1 accuse
+  - talking
+  - offended
+  - punchline
+  - compliment
+  - laugh
+  - music
+  - music finish
+  - offense
+  - p2 accuse
+  - apol
+  - shaker
+  - heal1
+  - heal3
+  - heal5
+  - heal10
+  - damage 4
+  - damage 5
+  - damage 6
+  - damage 7
+  - damage 8
+  - damage 9
+  - damage 10
+  - Wall
+  - tag A
+  - tag B
+  - tag C
+  - tag D
+  - p1 tag
+  - p2 tag
+  - p3 tag
+  - bullet
+  - loud surface
+  - bullet weak
+  - fire
+  - explosion
+  - NPC
+  - visible
+  - blood surface
+  - squish surface
+  - leaves surface
+  - twigs surface
+  - gravel surface
+  - water surface
+  - Player Foot
+  - Trigger Area
+  - Crow Bar
+  - FullGameOnly
+  - damage 2 clonk
+  - damage 2 stab
+  - damage 2 slap
+  - damage 1 slap
+  - damage 1 stab
+  - MeshCombine
+  - MeshCombineRuntime
+  - MeshCombineEnemy
+  layers:
+  - Default
+  - TransparentFX
+  - Ignore Raycast
+  - Object
+  - Water
+  - UI
+  - Roots
+  - Particles
+  - NOT SELF 1
+  - ZOOMED IN
+  - ZOOMED OUT
+  - Ground
+  - head1
+  - inventory items
+  - head2
+  - Only Enemies
+  - head3
+  - tongue3
+  - Player
+  - Blood
+  - only ground
+  - Enemy
+  - Fabric
+  - not ground
+  - OnlySelf2
+  - TV
+  - LIGHT
+  - Free to use 1
+  - Free to use 2
+  - OnlyPlayer
+  - OnlySelf1
+  - NotPlayer
+  m_SortingLayers:
+  - name: BG
+    uniqueID: 3653558993
+    locked: 0
+  - name: Default
+    uniqueID: 0
+    locked: 0
+  - name: Foreground
+    uniqueID: 700228247
+    locked: 0
+  - name: UI
+    uniqueID: 3339238529
+    locked: 0

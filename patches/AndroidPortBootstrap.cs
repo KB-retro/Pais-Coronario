@@ -1,9 +1,9 @@
+using System;
 using System.Globalization;
 using System.Threading;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using com.sfbgames.crowcountry;
 
 namespace PaisCoronario.AndroidPort
 {
@@ -69,16 +69,35 @@ namespace PaisCoronario.AndroidPort
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             QualitySettings.vSyncCount = 0;
-            int target = PlayerPrefs.GetInt("PC_TargetFps", 60);
+            int target = ReadLauncherInt("PC_TargetFps", PlayerPrefs.GetInt("PC_TargetFps", 60));
             Application.targetFrameRate = target > 0 ? target : 60;
 #endif
+        }
+
+        public static int ReadLauncherInt(string key, int fallback)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var prefs = activity.Call<AndroidJavaObject>("getSharedPreferences", "pais_coronario_prefs", 0))
+                {
+                    return prefs.Call<int>("getInt", key, fallback);
+                }
+            }
+            catch (Exception) { }
+#endif
+            return fallback;
         }
 
         public static void ApplyResponsiveAspect()
         {
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+            int aspectMode = ReadLauncherInt("PC_AspectMode", 0);
+            if (aspectMode == 1) aspect = 16f / 9f;
+            else if (aspectMode == 2) aspect = 4f / 3f;
 
-            // 1. Expand all CanvasScalers so 4:3, 8:7, 16:9 and 20:9 never clip UI
             var scalers = FindObjectsOfType<CanvasScaler>(true);
             for (int i = 0; i < scalers.Length; i++)
             {
@@ -89,7 +108,6 @@ namespace PaisCoronario.AndroidPort
                 }
             }
 
-            // 2. Sync main/active cameras and CrowCountryCamEffect RenderTextures to native aspect ratio
             var cams = FindObjectsOfType<Camera>(true);
             for (int i = 0; i < cams.Length; i++)
             {
@@ -100,12 +118,14 @@ namespace PaisCoronario.AndroidPort
                 }
             }
 
-            var effects = FindObjectsOfType<CrowCountryCamEffect>(true);
-            for (int i = 0; i < effects.Length; i++)
+            // Notify CrowCountryCamEffect if present in scene without hard compile-time dependency
+            var behaviours = FindObjectsOfType<MonoBehaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
             {
-                if (effects[i] != null)
+                var b = behaviours[i];
+                if (b != null && b.GetType().Name == "CrowCountryCamEffect")
                 {
-                    effects[i].SendMessage("RebuildRenderTexturesForAspect", aspect, SendMessageOptions.DontRequireReceiver);
+                    b.SendMessage("RebuildRenderTexturesForAspect", aspect, SendMessageOptions.DontRequireReceiver);
                 }
             }
         }

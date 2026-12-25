@@ -30,9 +30,23 @@ public static class BuildAndroid
             .Select(s => s.path)
             .ToArray();
 
-        string outDir = Path.Combine(Directory.GetCurrentDirectory(), "Builds");
-        Directory.CreateDirectory(outDir);
-        string outPath = Path.Combine(outDir, "PaisCoronario.apk");
+        if (scenes.Length == 0)
+        {
+            scenes = new[] { "Assets/Scenes/Boot.unity" };
+        }
+
+        string outPath = GetArg("-customBuildPath");
+        if (string.IsNullOrEmpty(outPath))
+        {
+            string outDir = Path.Combine(Directory.GetCurrentDirectory(), "Builds");
+            Directory.CreateDirectory(outDir);
+            outPath = Path.Combine(outDir, "PaisCoronario.apk");
+        }
+        else
+        {
+            string dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        }
 
         var opts = new BuildPlayerOptions
         {
@@ -48,5 +62,15 @@ public static class BuildAndroid
             throw new Exception("Android build failed: " + report.summary.result);
         }
         Debug.Log("Build succeeded: " + outPath + " (" + report.summary.totalSize + " bytes)");
+    }
+
+    private static string GetArg(string name)
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == name) return args[i + 1];
+        }
+        return null;
     }
 }
