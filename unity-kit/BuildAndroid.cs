@@ -29,11 +29,11 @@ public static class BuildAndroid
         PlayerSettings.bundleVersion = versionName;
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-        PlayerSettings.SetMobileMTRendering(BuildTarget.Android, true);
+        PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
         PlayerSettings.applicationIdentifier = "com.kbretro.paiscoronario";
 
-        TierSettingsSync.SyncFromStandalone();
+        UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
 
         string[] scenes = EditorBuildSettings.scenes
             .Where(s => s.enabled)
