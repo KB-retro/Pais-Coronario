@@ -12,14 +12,24 @@ public static class BuildAndroid
     {
         EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
 
+        int buildNum = 1;
+        string runEnv = Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER");
+        if (!string.IsNullOrEmpty(runEnv) && int.TryParse(runEnv, out int parsedRun) && parsedRun > 0)
+        {
+            buildNum = parsedRun;
+        }
+        string versionName = "1.0." + buildNum;
+
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android, Il2CppCompilerConfiguration.Release);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34;
+        PlayerSettings.Android.bundleVersionCode = buildNum;
+        PlayerSettings.bundleVersion = versionName;
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-        PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
+        PlayerSettings.SetMobileMTRendering(BuildTarget.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
         PlayerSettings.applicationIdentifier = "com.kbretro.paiscoronario";
 
@@ -40,11 +50,13 @@ public static class BuildAndroid
         {
             string outDir = Path.Combine(Directory.GetCurrentDirectory(), "Builds");
             Directory.CreateDirectory(outDir);
-            outPath = Path.Combine(outDir, "PaisCoronario.apk");
+            outPath = Path.Combine(outDir, $"PaisCoronario-v{versionName}.apk");
         }
         else
         {
             string dir = Path.GetDirectoryName(outPath);
+            string file = $"PaisCoronario-v{versionName}.apk";
+            outPath = string.IsNullOrEmpty(dir) ? file : Path.Combine(dir, file);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         }
 
@@ -61,7 +73,7 @@ public static class BuildAndroid
         {
             throw new Exception("Android build failed: " + report.summary.result);
         }
-        Debug.Log("Build succeeded: " + outPath + " (" + report.summary.totalSize + " bytes)");
+        Debug.Log($"Build succeeded: {outPath} (v{versionName}, code={buildNum}, {report.summary.totalSize} bytes)");
     }
 
     private static string GetArg(string name)
