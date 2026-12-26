@@ -136,37 +136,21 @@ jobs:
           versioning: None
           allowDirtyBuild: true
           androidTargetSdkVersion: AndroidApiLevel34
+          customParameters: -logFile /github/workspace/unity.log
 
-      - name: Clean lockfiles and fix permissions after pass 1
-        if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true' && steps.pass1.outcome != 'success'
-        run: |
-          sudo rm -rf "${{ env.PROJECT_PATH }}/Temp"
-          sudo chown -R "$(id -u):$(id -g)" "${{ env.PROJECT_PATH }}" || true
-          du -sh "${{ env.PROJECT_PATH }}/Library" || true
-
-      - name: Finish Android Library import (pass 2)
-        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true' && steps.pass1.outcome != 'success'
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          PAIS_CORONARIO_GENERIC: ${{ env.PAIS_CORONARIO_GENERIC }}
-        with:
-          unityVersion: 2022.3.49f1
-          targetPlatform: Android
-          projectPath: ${{ env.PROJECT_PATH }}
-          buildMethod: BuildAndroid.PrepareOnly
-          buildName: CrowCountry
-          versioning: None
-          allowDirtyBuild: true
-          androidTargetSdkVersion: AndroidApiLevel34
-
-      - name: Save imported Library cache before BuildPlayer
+      - name: Inspect unity.log and Library state
         if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf "${{ env.PROJECT_PATH }}/Temp"
-          sudo chown -R "$(id -u):$(id -g)" "${{ env.PROJECT_PATH }}/Library" || true
+          sudo chown -R "$(id -u):$(id -g)" "${{ env.PROJECT_PATH }}" || true
+          echo "=== DISK & MEMORY ==="
+          df -h / /mnt
+          free -h
+          echo "=== LIBRARY ==="
+          du -sh "${{ env.PROJECT_PATH }}/Library" || true
+          ls -la "${{ env.PROJECT_PATH }}/Library" | head -n 30 || true
+          echo "=== UNITY.LOG TAIL ==="
+          tail -n 120 "$GITHUB_WORKSPACE/unity.log" || true
 
       - name: Upload Library cache
         if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
