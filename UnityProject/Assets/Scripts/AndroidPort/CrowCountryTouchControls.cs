@@ -196,14 +196,28 @@ namespace PaisCoronario.AndroidPort
             var ccType = Type.GetType("Rewired.CustomController, Rewired_Core");
             if (ccType == null) return;
 
-            // Call player.controllers.GetControllerWithTag<CustomController>("AndroidPad")
-            foreach (var m in controllers.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            // Avoid MakeGenericMethod in IL2CPP AOT: iterate non-generic CustomControllers IList
+            var customListProp = controllers.GetType().GetProperty("CustomControllers", BindingFlags.Public | BindingFlags.Instance);
+            var customList = customListProp != null ? customListProp.GetValue(controllers, null) as System.Collections.IList : null;
+            if (customList != null)
             {
-                if (m.Name == "GetControllerWithTag" && m.IsGenericMethodDefinition && m.GetParameters().Length == 1)
+                var tagProp = ccType.GetProperty("tag", BindingFlags.Public | BindingFlags.Instance);
+                var nameProp = ccType.GetProperty("name", BindingFlags.Public | BindingFlags.Instance);
+                for (int i = 0; i < customList.Count; i++)
                 {
-                    var gm = m.MakeGenericMethod(ccType);
-                    _customController = gm.Invoke(controllers, new object[] { CustomControllerTag });
-                    break;
+                    object cc = customList[i];
+                    if (cc == null) continue;
+                    string tag = tagProp != null ? tagProp.GetValue(cc, null) as string : null;
+                    string cname = nameProp != null ? nameProp.GetValue(cc, null) as string : null;
+                    if (tag == CustomControllerTag || cname == CustomControllerTag)
+                    {
+                        _customController = cc;
+                        break;
+                    }
+                }
+                if (_customController == null && customList.Count > 0)
+                {
+                    _customController = customList[0];
                 }
             }
 
@@ -212,6 +226,73 @@ namespace PaisCoronario.AndroidPort
                 _setAxisValueMethod = ccType.GetMethod("SetAxisValue", new[] { typeof(int), typeof(float) });
                 _setButtonValueMethod = ccType.GetMethod("SetButtonValue", new[] { typeof(int), typeof(bool) });
             }
+
+            EnsureGamepadAssignedAndNoKeyboard(player, controllers);
+        }
+
+        private void EnsureGamepadAssignedAndNoKeyboard(object player = null, object controllers = null)
+        {
+            if (_reInputType == null || _isReadyProp == null || _playersProp == null) return;
+            try
+            {
+                if (!(bool)_isReadyProp.GetValue(null, null)) return;
+                if (player == null)
+                {
+                    object players = _playersProp.GetValue(null, null);
+                    if (players == null) return;
+                    var getPlayer = players.GetType().GetMethod("GetPlayer", new[] { typeof(int) });
+                    player = getPlayer != null ? getPlayer.Invoke(players, new object[] { 0 }) : null;
+                    if (player == null) return;
+                }
+                if (controllers == null)
+                {
+                    controllers = player.GetType().GetProperty("controllers")?.GetValue(player, null);
+                    if (controllers == null) return;
+                }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+                // Prevent Crow Country from thinking a Keyboard/Mouse is the active controller on Android
+                var hasKbProp = controllers.GetType().GetProperty("hasKeyboard", BindingFlags.Public | BindingFlags.Instance);
+                if (hasKbProp != null && hasKbProp.CanWrite && (bool)hasKbProp.GetValue(controllers, null))
+                {
+                    hasKbProp.SetValue(controllers, false, null);
+                }
+                var hasMouseProp = controllers.GetType().GetProperty("hasMouse", BindingFlags.Public | BindingFlags.Instance);
+                if (hasMouseProp != null && hasMouseProp.CanWrite && (bool)hasMouseProp.GetValue(controllers, null))
+                {
+                    hasMouseProp.SetValue(controllers, false, null);
+                }
+#endif
+
+                // Auto-assign any Rewired Joysticks to Player0 if not already assigned
+                var reControllersProp = _reInputType.GetProperty("controllers", BindingFlags.Public | BindingFlags.Static);
+                object reControllers = reControllersProp != null ? reControllersProp.GetValue(null, null) : null;
+                if (reControllers != null)
+                {
+                    var joysticksProp = reControllers.GetType().GetProperty("Joysticks", BindingFlags.Public | BindingFlags.Instance);
+                    var joysticks = joysticksProp != null ? joysticksProp.GetValue(reControllers, null) as System.Collections.IList : null;
+                    if (joysticks != null && joysticks.Count > 0)
+                    {
+                        var ctrlBaseType = Type.GetType("Rewired.Controller, Rewired_Core");
+                        var containsMethod = ctrlBaseType != null ? controllers.GetType().GetMethod("ContainsController", new[] { ctrlBaseType }) : null;
+                        var addMethod = ctrlBaseType != null ? controllers.GetType().GetMethod("AddController", new[] { ctrlBaseType, typeof(bool) }) : null;
+                        if (containsMethod != null && addMethod != null)
+                        {
+                            for (int i = 0; i < joysticks.Count; i++)
+                            {
+                                object j = joysticks[i];
+                                if (j == null) continue;
+                                bool has = (bool)containsMethod.Invoke(controllers, new[] { j });
+                                if (!has)
+                                {
+                                    addMethod.Invoke(controllers, new[] { j, true });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
         }
 
         private static float ApplyDeadzone(float v)
@@ -365,6 +446,7 @@ namespace PaisCoronario.AndroidPort
             if (Time.unscaledTime >= _nextJoystickPollTime)
             {
                 _nextJoystickPollTime = Time.unscaledTime + 0.5f;
+                EnsureGamepadAssignedAndNoKeyboard();
                 RefreshGamepadPresence();
             }
 

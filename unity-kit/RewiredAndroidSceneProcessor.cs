@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Reflection;
+using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
@@ -10,11 +11,11 @@ namespace UnityAndroidPortingKit
 {
     /// <summary>
     /// Adds an "AndroidPad" CustomController + Action mappings to every Rewired InputManager
-    /// during scene processing so both Android physical gamepads (via JuegoActivity JNI bridge)
+    /// in both scenes AND prefabs so both Android physical gamepads (via JuegoActivity JNI bridge)
     /// and on-screen touch controls drive all Crow Country Rewired actions reliably on Android.
     /// Uses reflection so UnityProject (Boot-only, without Rewired_Core.dll) compiles cleanly.
     /// </summary>
-    public class RewiredAndroidSceneProcessor : IProcessSceneWithReport
+    public class RewiredAndroidSceneProcessor : IProcessSceneWithReport, IPreprocessBuildWithReport
     {
         public int callbackOrder => 100;
 
@@ -35,6 +36,41 @@ namespace UnityAndroidPortingKit
             "R2 Button", "L2 Button", "L3", "R3",
             "Combat Shoot", "Combat Raise", "Combat Reload"
         };
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            string[] guids = AssetDatabase.FindAssets("t:Prefab");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (string.IsNullOrEmpty(path) || !path.StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (go == null) continue;
+                var comps = go.GetComponentsInChildren<MonoBehaviour>(true);
+                bool modified = false;
+                for (int c = 0; c < comps.Length; c++)
+                {
+                    var mb = comps[c];
+                    if (mb != null && mb.GetType().FullName == "Rewired.InputManager")
+                    {
+                        try
+                        {
+                            EnsureAndroidPad(mb, path);
+                            modified = true;
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogError($"[PaisCoronario] Failed to inject AndroidPad into prefab '{path}': {ex}");
+                        }
+                    }
+                }
+                if (modified)
+                {
+                    EditorUtility.SetDirty(go);
+                }
+            }
+            AssetDatabase.SaveAssets();
+        }
 
         public void OnProcessScene(Scene scene, BuildReport report)
         {

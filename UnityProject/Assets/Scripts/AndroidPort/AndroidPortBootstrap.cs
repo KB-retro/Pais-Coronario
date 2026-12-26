@@ -99,7 +99,7 @@ namespace PaisCoronario.AndroidPort
             for (int i = 0; i < cams.Length; i++)
             {
                 var c = cams[i];
-                if (c == null || c.targetTexture != null) continue;
+                if (c == null || c == _letterboxClearCam || c.targetTexture != null) continue;
                 var fx = c.GetComponent<PaisCoronarioPostFX>();
                 if (fx == null)
                 {
@@ -252,12 +252,34 @@ namespace PaisCoronario.AndroidPort
             return fallback;
         }
 
+        private static Camera _letterboxClearCam;
+
         public static void ApplyResponsiveAspect()
         {
-            float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+            float screenAspect = (float)Screen.width / Mathf.Max(1, Screen.height);
             int aspectMode = ReadLauncherInt("PC_AspectMode", 0);
-            if (aspectMode == 1) aspect = 16f / 9f;
-            else if (aspectMode == 2) aspect = 4f / 3f;
+            float targetAspect = screenAspect;
+            if (aspectMode == 1) targetAspect = 16f / 9f;
+            else if (aspectMode == 2) targetAspect = 4f / 3f;
+
+            Rect viewport = new Rect(0f, 0f, 1f, 1f);
+            if (aspectMode != 0)
+            {
+                if (screenAspect > targetAspect + 0.01f)
+                {
+                    // Pillarbox (barras negras a los lados, p. ej. 4:3 en pantalla 16:9 / 20:9)
+                    float w = targetAspect / screenAspect;
+                    viewport = new Rect((1f - w) * 0.5f, 0f, w, 1f);
+                }
+                else if (screenAspect < targetAspect - 0.01f)
+                {
+                    // Letterbox (barras negras arriba y abajo, p. ej. 16:9 en pantalla 4:3)
+                    float h = screenAspect / targetAspect;
+                    viewport = new Rect(0f, (1f - h) * 0.5f, 1f, h);
+                }
+            }
+
+            EnsureLetterboxClearCamera(viewport.width < 0.999f || viewport.height < 0.999f);
 
             // 1. Expand all CanvasScalers (via reflection so com.unity.ugui is optional at compile time)
             var behaviours = FindObjectsOfType<MonoBehaviour>(true);
@@ -277,20 +299,46 @@ namespace PaisCoronario.AndroidPort
                 }
                 else if (t.Name == "CrowCountryCamEffect")
                 {
-                    b.SendMessage("RebuildRenderTexturesForAspect", aspect, SendMessageOptions.DontRequireReceiver);
+                    b.SendMessage("RebuildRenderTexturesForAspect", targetAspect, SendMessageOptions.DontRequireReceiver);
                 }
             }
 
-            // 2. Sync active cameras to native aspect ratio
+            // 2. Sync active cameras to real aspect ratio + pillarbox/letterbox viewport rect
             var cams = FindObjectsOfType<Camera>(true);
             for (int i = 0; i < cams.Length; i++)
             {
                 var c = cams[i];
-                if (c != null && c.targetTexture == null)
-                {
-                    c.aspect = aspect;
-                }
+                if (c == null || c == _letterboxClearCam || c.targetTexture != null) continue;
+                c.aspect = targetAspect;
+                c.rect = viewport;
             }
+        }
+
+        private static void EnsureLetterboxClearCamera(bool needed)
+        {
+            if (!needed)
+            {
+                if (_letterboxClearCam != null)
+                {
+                    _letterboxClearCam.enabled = false;
+                }
+                return;
+            }
+            if (_letterboxClearCam == null)
+            {
+                var go = new GameObject("PaisCoronario_LetterboxClear");
+                DontDestroyOnLoad(go);
+                _letterboxClearCam = go.AddComponent<Camera>();
+                _letterboxClearCam.depth = -1000f;
+                _letterboxClearCam.cullingMask = 0;
+                _letterboxClearCam.clearFlags = CameraClearFlags.SolidColor;
+                _letterboxClearCam.backgroundColor = Color.black;
+                _letterboxClearCam.rect = new Rect(0f, 0f, 1f, 1f);
+                _letterboxClearCam.useOcclusionCulling = false;
+                _letterboxClearCam.allowHDR = false;
+                _letterboxClearCam.allowMSAA = false;
+            }
+            _letterboxClearCam.enabled = true;
         }
     }
 }
