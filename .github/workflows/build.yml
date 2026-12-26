@@ -14,7 +14,7 @@ jobs:
   build-android:
     name: Build Android (ARM64 IL2CPP GLES3)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Free runner disk space for Unity + Docker
         run: |
@@ -118,6 +118,7 @@ jobs:
           df -h / /mnt
 
       - name: Import Android Library (pass 1)
+        id: pass1
         if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: game-ci/unity-builder@v4
@@ -137,14 +138,14 @@ jobs:
           androidTargetSdkVersion: AndroidApiLevel34
 
       - name: Clean lockfiles and fix permissions after pass 1
-        if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
+        if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true' && steps.pass1.outcome != 'success'
         run: |
           sudo rm -rf "${{ env.PROJECT_PATH }}/Temp"
           sudo chown -R "$(id -u):$(id -g)" "${{ env.PROJECT_PATH }}" || true
           du -sh "${{ env.PROJECT_PATH }}/Library" || true
 
       - name: Finish Android Library import (pass 2)
-        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
+        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true' && steps.pass1.outcome != 'success'
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
