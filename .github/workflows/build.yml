@@ -100,21 +100,46 @@ jobs:
           echo "PAIS_CORONARIO_GENERIC=1" >> "$GITHUB_ENV"
 
       - name: Cache Unity Library
+        id: cache-lib
         uses: actions/cache@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
-          key: Library-Android-v4-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
+          key: Library-Android-v5-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
           restore-keys: |
-            Library-Android-v4-${{ env.IS_FULL_BUILD }}-
+            Library-Android-v5-${{ env.IS_FULL_BUILD }}-
 
-      - name: Enable 12GB swap to prevent Unity/IL2CPP OOM (exit 137)
+      - name: Enable 20GB swap to prevent Unity/IL2CPP OOM (exit 137)
         run: |
-          sudo fallocate -l 12G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=12288 status=none
+          sudo fallocate -l 20G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=20480 status=none
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
           free -h
           df -h / /mnt
+
+      - name: Import & prepare Android Library (split pass 1)
+        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          PAIS_CORONARIO_GENERIC: ${{ env.PAIS_CORONARIO_GENERIC }}
+        with:
+          unityVersion: 2022.3.49f1
+          targetPlatform: Android
+          projectPath: ${{ env.PROJECT_PATH }}
+          buildMethod: BuildAndroid.PrepareOnly
+          buildName: CrowCountry
+          androidTargetSdkVersion: AndroidApiLevel34
+          customParameters: -job-worker-count 2
+
+      - name: Save imported Library cache before BuildPlayer
+        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PROJECT_PATH }}/Library
+          key: ${{ steps.cache-lib.outputs.cache-primary-key }}
 
       - name: Build Android APK with GameCI
         uses: game-ci/unity-builder@v4

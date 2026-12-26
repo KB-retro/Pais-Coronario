@@ -226,41 +226,55 @@ public static class BuildAndroid
         }
     }
 
+    public static void PrepareOnly()
+    {
+        EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+        bool generic = Environment.GetEnvironmentVariable("PAIS_CORONARIO_GENERIC") == "1";
+        PlayerSettings.Android.useAPKExpansionFiles = generic;
+        UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
+        EnsureAlwaysIncludedShaders();
+        if (generic)
+        {
+            SetGenericTexturesUncompressed();
+        }
+        ConfigureAndroidIcons();
+        AssetDatabase.SaveAssets();
+        Debug.Log("[CrowCountry] PrepareOnly finished cleanly.");
+    }
+
     private static void SetGenericTexturesUncompressed()
     {
         string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets" });
         int changed = 0;
-        AssetDatabase.StartAssetEditing();
-        try
+        foreach (string guid in guids)
         {
-            foreach (string guid in guids)
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path) || path.StartsWith("Assets/AppIcon/", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti == null) continue;
+            var ps = ti.GetPlatformTextureSettings("Android");
+            if (ps.overridden && ps.format == TextureImporterFormat.RGBA32
+                && ps.textureCompression == TextureImporterCompression.Uncompressed
+                && ti.npotScale == TextureImporterNPOTScale.None)
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (string.IsNullOrEmpty(path) || path.StartsWith("Assets/AppIcon/", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var ti = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (ti == null) continue;
-                var ps = ti.GetPlatformTextureSettings("Android");
-                if (ps.overridden && ps.format == TextureImporterFormat.RGBA32
-                    && ps.textureCompression == TextureImporterCompression.Uncompressed
-                    && ti.npotScale == TextureImporterNPOTScale.None)
-                {
-                    continue;
-                }
-                ps.overridden = true;
-                ps.format = TextureImporterFormat.RGBA32;
-                ps.maxTextureSize = 8192;
-                ps.textureCompression = TextureImporterCompression.Uncompressed;
-                ti.SetPlatformTextureSettings(ps);
-                ti.npotScale = TextureImporterNPOTScale.None;
-                ti.SaveAndReimport();
-                changed++;
+                continue;
+            }
+            ps.overridden = true;
+            ps.format = TextureImporterFormat.RGBA32;
+            ps.maxTextureSize = 8192;
+            ps.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.SetPlatformTextureSettings(ps);
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.SaveAndReimport();
+            changed++;
+            if (changed % 100 == 0)
+            {
+                EditorUtility.UnloadUnusedAssetsImmediate();
+                GC.Collect();
             }
         }
-        finally
-        {
-            AssetDatabase.StopAssetEditing();
-        }
+        EditorUtility.UnloadUnusedAssetsImmediate();
         Debug.Log($"[CrowCountry] Configured {changed} textures as RGBA32 Uncompressed for OBB stripping.");
     }
 
