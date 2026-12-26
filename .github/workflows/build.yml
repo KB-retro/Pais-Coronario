@@ -131,6 +131,8 @@ jobs:
           projectPath: ${{ env.PROJECT_PATH }}
           buildMethod: BuildAndroid.PrepareOnly
           buildName: CrowCountry
+          versioning: None
+          allowDirtyBuild: true
           androidTargetSdkVersion: AndroidApiLevel34
           customParameters: -job-worker-count 2
 
