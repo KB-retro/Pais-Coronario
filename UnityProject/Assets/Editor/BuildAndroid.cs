@@ -59,7 +59,8 @@ public static class BuildAndroid
         PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
 
-        bool generic = Environment.GetEnvironmentVariable("PAIS_CORONARIO_GENERIC") == "1";
+        bool generic = Environment.GetEnvironmentVariable("PAIS_CORONARIO_GENERIC") == "1"
+            || Environment.GetCommandLineArgs().Contains("-generic");
         EditorUserBuildSettings.buildAppBundle = false;
         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
         PlayerSettings.Android.useAPKExpansionFiles = generic;

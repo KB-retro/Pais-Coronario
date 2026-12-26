@@ -151,7 +151,7 @@ jobs:
           versioning: None
           allowDirtyBuild: true
           androidTargetSdkVersion: AndroidApiLevel34
-          customParameters: -job-worker-count 1 -stackTraceLogType None -logFile /github/workspace/unity.log
+          customParameters: -job-worker-count 1 -stackTraceLogType None -generic -logFile /github/workspace/unity.log
 
       - name: Inspect unity.log and Library state
         if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
@@ -192,7 +192,7 @@ jobs:
           androidVersionCode: ${{ github.run_number }}
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
-          customParameters: -job-worker-count 1 -stackTraceLogType None
+          customParameters: -job-worker-count 1 -stackTraceLogType None -generic
 
       - name: Strip copyrighted assets into OBB molde (Playbook 05)
         if: env.IS_FULL_BUILD == 'true'
