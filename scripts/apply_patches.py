@@ -265,6 +265,44 @@ def main():
             with open(ext_path, "w", encoding="utf-8") as f:
                 f.write(ex)
 
+    # 5f. Pre-configure TextureImporter Android settings (RGBA32 Uncompressed) before Unity imports
+    android_tex_block = (
+        "  - serializedVersion: 3\n"
+        "    buildTarget: Android\n"
+        "    maxTextureSize: 8192\n"
+        "    resizeAlgorithm: 0\n"
+        "    textureFormat: 4\n"
+        "    textureCompression: 0\n"
+        "    compressionQuality: 50\n"
+        "    crunchedCompression: 0\n"
+        "    allowsAlphaSplitting: 0\n"
+        "    overridden: 1\n"
+        "    ignorePlatformSupport: 0\n"
+        "    androidETC2FallbackOverride: 0\n"
+        "    forceMaximumCompressionQuality_BC6H_BC7: 0\n"
+    )
+    tex_patched = 0
+    for root, _, files in os.walk(assets):
+        if os.sep + "AppIcon" in root:
+            continue
+        for fname in files:
+            if not fname.endswith(".meta"):
+                continue
+            mp = os.path.join(root, fname)
+            with open(mp, "r", encoding="utf-8", errors="ignore") as f:
+                mt = f.read()
+            if "TextureImporter:" not in mt or "buildTarget: Android" in mt:
+                continue
+            if "  platformSettings:\n" in mt:
+                mt = mt.replace("  nPOTScale: 1\n", "  nPOTScale: 0\n")
+                mt = mt.replace("  nPOTScale: 2\n", "  nPOTScale: 0\n")
+                mt = mt.replace("  platformSettings:\n", "  platformSettings:\n" + android_tex_block, 1)
+                with open(mp, "w", encoding="utf-8") as f:
+                    f.write(mt)
+                tex_patched += 1
+    if tex_patched:
+        print(f"Pre-configured {tex_patched} Texture2D .meta files for Android RGBA32 Uncompressed.")
+
     # 6. Remove Windows-only native/managed plugins if present
     for rel in (
         "Plugins/x86_64",

@@ -134,10 +134,9 @@ jobs:
           versioning: None
           allowDirtyBuild: true
           androidTargetSdkVersion: AndroidApiLevel34
-          customParameters: -job-worker-count 2
 
       - name: Save imported Library cache before BuildPlayer
-        if: env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
+        if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true' && hashFiles('_build_proj/ExportedProject/Library/SourceAssetDB') != ''
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
@@ -161,7 +160,6 @@ jobs:
           androidVersionCode: ${{ github.run_number }}
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
-          customParameters: -job-worker-count 2
 
       - name: Strip copyrighted assets into OBB molde (Playbook 05)
         if: env.IS_FULL_BUILD == 'true'
