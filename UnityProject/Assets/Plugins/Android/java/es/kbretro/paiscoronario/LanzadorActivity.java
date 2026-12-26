@@ -230,7 +230,7 @@ public final class LanzadorActivity extends Activity {
 
     private void lanzarUnity() {
         try {
-            Intent i = new Intent(this, Class.forName("com.unity3d.player.UnityPlayerActivity"));
+            Intent i = new Intent(this, JuegoActivity.class);
             startActivity(i);
         } catch (Throwable t) {
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)

@@ -41,7 +41,7 @@
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density" />
 
         <activity
-            android:name="com.unity3d.player.UnityPlayerActivity"
+            android:name="es.kbretro.paiscoronario.JuegoActivity"
             android:process=":juego"
             android:exported="false"
             android:launchMode="singleTask"

@@ -363,6 +363,31 @@ def main():
         with open(gs_path, "w", encoding="utf-8") as f:
             f.write(gs)
 
+    # 9. Enable Rewired UnityInputSource & unknown Android gamepads in scenes/prefabs (Playbook 03)
+    rewired_patched = 0
+    for ext in ("*.unity", "*.prefab"):
+        for yp in _glob.glob(os.path.join(assets, "**", ext), recursive=True):
+            with open(yp, "r", encoding="utf-8", errors="ignore") as f:
+                ytxt = f.read()
+            if "alwaysUseUnityInput:" not in ytxt and "android_supportUnknownGamepads:" not in ytxt:
+                continue
+            new_ytxt = ytxt
+            for k, v in (
+                ("alwaysUseUnityInput", "1"),
+                ("android_supportUnknownGamepads", "1"),
+                ("useXInput", "0"),
+                ("useDirectInput", "0"),
+                ("useRawInput", "0"),
+                ("useSteamControllerSupport", "0"),
+            ):
+                new_ytxt = re.sub(rf"(\b{k}:\s*)\d+", rf"\g<1>{v}", new_ytxt)
+            if new_ytxt != ytxt:
+                with open(yp, "w", encoding="utf-8") as f:
+                    f.write(new_ytxt)
+                rewired_patched += 1
+    if rewired_patched:
+        print(f"Configured Rewired Android UnityInputSource in {rewired_patched} scenes/prefabs.")
+
     print("Patches applied idempotently to", proj)
 
 

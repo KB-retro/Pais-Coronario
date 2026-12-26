@@ -68,6 +68,17 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
+        public void ReloadLauncherPrefs(string _)
+        {
+            ApplyFrameRate();
+            ApplyResponsiveAspect();
+            var tc = GetComponent<CrowCountryTouchControls>();
+            if (tc != null)
+            {
+                tc.SendMessage("RefreshPrefs", SendMessageOptions.DontRequireReceiver);
+            }
+        }
+
         private static void RebindUnsupportedShaders()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
