@@ -139,7 +139,7 @@ public final class OpcionesActivity extends Activity {
 
             default:
                 nota("Crow Country · Android Port · versión " + version() + "\n"
-                        + "KB-retro · Lanzador estilo Ferrari-Chic\n\n"
+                        + "KB-retro\n\n"
                         + "Sin assets con copyright en la APK.\n"
                         + "Los datos del juego y la banda sonora se importan desde tu copia legal de PC.");
                 break;

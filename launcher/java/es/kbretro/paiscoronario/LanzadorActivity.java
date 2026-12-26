@@ -219,13 +219,30 @@ public final class LanzadorActivity extends Activity {
     }
 
     private void jugar() {
-        if (!Ajustes.datosImportados(this) || (apkTieneMolde() && !obbListo())) {
+        if (!Ajustes.datosImportados(this)) {
+            mostrarDialogoImportar(true);
+            return;
+        }
+        if (apkTieneMolde() && !obbListo()) {
+            String savedUri = Ajustes.safUri(this);
+            if (savedUri != null && !savedUri.isEmpty()) {
+                reconstruirObbAutomaticamente(Uri.parse(savedUri), Ajustes.dataSource(this));
+                return;
+            }
             mostrarDialogoImportar(true);
             return;
         }
         MusicaLanzador.parar();
         Ajustes.sincronizarArchivo(this);
         lanzarUnity();
+    }
+
+    private void reconstruirObbAutomaticamente(final Uri uri, final String source) {
+        if ("dir".equals(source)) {
+            importarCarpeta(uri, true, true);
+        } else {
+            importarZip(uri, true, true);
+        }
     }
 
     private void lanzarUnity() {
@@ -292,14 +309,14 @@ public final class LanzadorActivity extends Activity {
                 getContentResolver().takePersistableUriPermission(
                         uri, flags != 0 ? flags : Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignored) {}
-            importarZip(uri, jugarTrasImportar);
+            importarZip(uri, jugarTrasImportar, false);
         } else if (req == REQ_DIR) {
             try {
                 int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
                 getContentResolver().takePersistableUriPermission(
                         uri, flags != 0 ? flags : Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignored) {}
-            importarCarpeta(uri, jugarTrasImportar);
+            importarCarpeta(uri, jugarTrasImportar, false);
         }
     }
 
@@ -425,6 +442,16 @@ public final class LanzadorActivity extends Activity {
             if (!tmpObb.renameTo(destino)) {
                 throw new IOException("No se pudo guardar la OBB en " + destino.getAbsolutePath());
             }
+            File[] obbs = dirObb != null ? dirObb.listFiles() : null;
+            if (obbs != null) {
+                String actual = destino.getName();
+                for (File f : obbs) {
+                    if (f.isFile() && f.getName().startsWith("main.") && f.getName().endsWith(".obb")
+                            && !f.getName().equals(actual)) {
+                        f.delete();
+                    }
+                }
+            }
             Ajustes.setObbId(this, obbId);
         } finally {
             for (FileChannel ch : canales.values()) {
@@ -449,12 +476,13 @@ public final class LanzadorActivity extends Activity {
                 .show();
     }
 
-    private void importarZip(final Uri uri, final boolean lanzarDespues) {
+    private void importarZip(final Uri uri, final boolean lanzarDespues, final boolean autoReconstruir) {
         if (importando) return;
         importando = true;
-        final TextView texto = Estilo.texto(this, "Abriendo archivo ZIP…", 15, Estilo.TEXTO, false);
+        final String titulo = autoReconstruir ? "Actualizando datos para esta versión…" : "Importando Crow Country";
+        final TextView texto = Estilo.texto(this, autoReconstruir ? "Reconstruyendo OBB desde tu archivo guardado…" : "Abriendo archivo ZIP…", 15, Estilo.TEXTO, false);
         final ProgressBar barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        final AlertDialog dialogo = crearDialogoProgreso("Importando Crow Country", texto, barra);
+        final AlertDialog dialogo = crearDialogoProgreso(titulo, texto, barra);
         final Handler ui = new Handler(Looper.getMainLooper());
 
         new Thread(() -> {
@@ -599,7 +627,9 @@ public final class LanzadorActivity extends Activity {
                 if (fallo == null) {
                     MusicaLanzador.actualizar(this);
                     Toast.makeText(this,
-                            "Crow Country importado" + (conBso ? " (con BSO)" : ""),
+                            autoReconstruir
+                                    ? "Datos actualizados"
+                                    : ("Crow Country importado" + (conBso ? " (con BSO)" : "")),
                             Toast.LENGTH_LONG).show();
                     if (lanzarDespues) {
                         MusicaLanzador.parar();
@@ -607,6 +637,11 @@ public final class LanzadorActivity extends Activity {
                     } else if (botones[0] != null) {
                         botones[0].requestFocus();
                     }
+                } else if (autoReconstruir) {
+                    Toast.makeText(this,
+                            "No se pudo reutilizar el archivo guardado; vuelve a seleccionarlo.",
+                            Toast.LENGTH_LONG).show();
+                    mostrarDialogoImportar(lanzarDespues);
                 } else {
                     new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle("No se pudo importar")
@@ -618,13 +653,14 @@ public final class LanzadorActivity extends Activity {
         }, "importar-zip").start();
     }
 
-    private void importarCarpeta(final Uri treeUri, final boolean lanzarDespues) {
+    private void importarCarpeta(final Uri treeUri, final boolean lanzarDespues, final boolean autoReconstruir) {
         if (importando) return;
         importando = true;
-        final TextView texto = Estilo.texto(this, "Analizando carpeta seleccionada…", 15, Estilo.TEXTO, false);
+        final String titulo = autoReconstruir ? "Actualizando datos para esta versión…" : "Importando Crow Country";
+        final TextView texto = Estilo.texto(this, autoReconstruir ? "Reconstruyendo OBB desde tu carpeta guardada…" : "Analizando carpeta seleccionada…", 15, Estilo.TEXTO, false);
         final ProgressBar barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         barra.setIndeterminate(true);
-        final AlertDialog dialogo = crearDialogoProgreso("Importando Crow Country", texto, barra);
+        final AlertDialog dialogo = crearDialogoProgreso(titulo, texto, barra);
         final Handler ui = new Handler(Looper.getMainLooper());
 
         new Thread(() -> {
@@ -701,7 +737,9 @@ public final class LanzadorActivity extends Activity {
                 if (fallo == null) {
                     MusicaLanzador.actualizar(this);
                     Toast.makeText(this,
-                            "Crow Country importado" + (conBso ? " (con BSO)" : ""),
+                            autoReconstruir
+                                    ? "Datos actualizados"
+                                    : ("Crow Country importado" + (conBso ? " (con BSO)" : "")),
                             Toast.LENGTH_LONG).show();
                     if (lanzarDespues) {
                         MusicaLanzador.parar();
@@ -709,6 +747,11 @@ public final class LanzadorActivity extends Activity {
                     } else if (botones[0] != null) {
                         botones[0].requestFocus();
                     }
+                } else if (autoReconstruir) {
+                    Toast.makeText(this,
+                            "No se pudo reutilizar la carpeta guardada; vuelve a seleccionarla.",
+                            Toast.LENGTH_LONG).show();
+                    mostrarDialogoImportar(lanzarDespues);
                 } else {
                     new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle("No se pudo importar")

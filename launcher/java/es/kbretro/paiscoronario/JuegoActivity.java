@@ -2,9 +2,13 @@ package es.kbretro.paiscoronario;
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -15,20 +19,96 @@ import android.widget.TextView;
 import com.unity3d.player.UnityPlayer;
 import com.unity3d.player.UnityPlayerActivity;
 
-/** Activity del juego en proceso :juego con menú rápido al pulsar Back. */
+/** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired
+ *  y menú rápido navegable con mando y táctil al pulsar Back. */
 public class JuegoActivity extends UnityPlayerActivity {
+    // Estado del mando físico leído desde Unity (CrowCountryTouchControls.cs) vía JNI.
+    // Bits: 0=A, 1=B, 2=X, 3=Y, 4=L1, 5=R1, 6=L2, 7=R2,
+    //       8=START, 9=SELECT, 10=L3, 11=R3, 12=DPAD_UP, 13=DPAD_DOWN, 14=DPAD_LEFT, 15=DPAD_RIGHT
+    public static volatile int padButtons = 0;
+    public static volatile float padLX = 0f;
+    public static volatile float padLY = 0f;
+    public static volatile float padRX = 0f;
+    public static volatile float padRY = 0f;
+    public static volatile float padHatX = 0f;
+    public static volatile float padHatY = 0f;
+    public static volatile float padL2 = 0f;
+    public static volatile float padR2 = 0f;
+    public static volatile boolean padActivo = false;
+
+    private static final int BIT_A = 1 << 0;
+    private static final int BIT_B = 1 << 1;
+    private static final int BIT_X = 1 << 2;
+    private static final int BIT_Y = 1 << 3;
+    private static final int BIT_L1 = 1 << 4;
+    private static final int BIT_R1 = 1 << 5;
+    private static final int BIT_L2 = 1 << 6;
+    private static final int BIT_R2 = 1 << 7;
+    private static final int BIT_START = 1 << 8;
+    private static final int BIT_SELECT = 1 << 9;
+    private static final int BIT_L3 = 1 << 10;
+    private static final int BIT_R3 = 1 << 11;
+    private static final int BIT_DPAD_UP = 1 << 12;
+    private static final int BIT_DPAD_DOWN = 1 << 13;
+    private static final int BIT_DPAD_LEFT = 1 << 14;
+    private static final int BIT_DPAD_RIGHT = 1 << 15;
+
     private FrameLayout overlayMenu;
     private Button btnTouch;
     private Button btnAspect;
     private Button btnFps;
     private Button btnResume;
+    private Button[] menuBotones;
+    private int menuIndice = 0;
+    private long ultimoMovStickMs = 0L;
     private boolean menuAbierto = false;
+
+    private static void resetPadState() {
+        padButtons = 0;
+        padLX = 0f;
+        padLY = 0f;
+        padRX = 0f;
+        padRY = 0f;
+        padHatX = 0f;
+        padHatY = 0f;
+        padL2 = 0f;
+        padR2 = 0f;
+    }
+
+    private static int bitParaTecla(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_A: return BIT_A;
+            case KeyEvent.KEYCODE_BUTTON_B: return BIT_B;
+            case KeyEvent.KEYCODE_BUTTON_X: return BIT_X;
+            case KeyEvent.KEYCODE_BUTTON_Y: return BIT_Y;
+            case KeyEvent.KEYCODE_BUTTON_L1: return BIT_L1;
+            case KeyEvent.KEYCODE_BUTTON_R1: return BIT_R1;
+            case KeyEvent.KEYCODE_BUTTON_L2: return BIT_L2;
+            case KeyEvent.KEYCODE_BUTTON_R2: return BIT_R2;
+            case KeyEvent.KEYCODE_BUTTON_START: return BIT_START;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return BIT_SELECT;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: return BIT_L3;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return BIT_R3;
+            case KeyEvent.KEYCODE_DPAD_UP: return BIT_DPAD_UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return BIT_DPAD_DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return BIT_DPAD_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return BIT_DPAD_RIGHT;
+            default: return 0;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        resetPadState();
         Estilo.pantallaCompleta(this);
         construirMenuRapido();
+    }
+
+    @Override
+    protected void onPause() {
+        resetPadState();
+        super.onPause();
     }
 
     @Override
@@ -41,20 +121,120 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                && event.getAction() == KeyEvent.ACTION_DOWN
-                && event.getRepeatCount() == 0) {
-            toggleMenu();
+        if (event == null) {
+            return super.dispatchKeyEvent(null);
+        }
+        int kc = event.getKeyCode();
+        int action = event.getAction();
+
+        if (kc == KeyEvent.KEYCODE_BACK) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                toggleMenu();
+            }
             return true;
         }
-        if (menuAbierto && event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
-            int kc = event.getKeyCode();
-            if (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_ESCAPE) {
-                cerrarMenu();
-                return true;
+
+        if (menuAbierto) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_W) {
+                    moverSeleccionMenu(-1);
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN || kc == KeyEvent.KEYCODE_S) {
+                    moverSeleccionMenu(1);
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_A) {
+                    if (menuIndice == 1 || menuIndice == 2 || menuIndice == 3) {
+                        ciclarOpcionMenu(menuIndice, -1);
+                    }
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT || kc == KeyEvent.KEYCODE_D) {
+                    if (menuIndice == 1 || menuIndice == 2 || menuIndice == 3) {
+                        ciclarOpcionMenu(menuIndice, 1);
+                    }
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_BUTTON_A
+                        || kc == KeyEvent.KEYCODE_DPAD_CENTER
+                        || kc == KeyEvent.KEYCODE_ENTER
+                        || kc == KeyEvent.KEYCODE_NUMPAD_ENTER
+                        || kc == KeyEvent.KEYCODE_SPACE) {
+                    ejecutarAccion(menuIndice);
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_ESCAPE) {
+                    cerrarMenu();
+                    return true;
+                }
+            }
+            // No reenviar ninguna tecla a Unity mientras el menú rápido está abierto.
+            return true;
+        }
+
+        int bit = bitParaTecla(kc);
+        if (bit != 0) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                padButtons |= bit;
+                padActivo = true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                padButtons &= ~bit;
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event == null) {
+            return super.dispatchGenericMotionEvent(null);
+        }
+        int src = event.getSource();
+        boolean esMando = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+
+        if (menuAbierto) {
+            if (esMando) {
+                float y = event.getAxisValue(MotionEvent.AXIS_Y);
+                float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+                float v = Math.abs(hatY) > Math.abs(y) ? hatY : y;
+                long now = SystemClock.uptimeMillis();
+                if (Math.abs(v) > 0.55f && now - ultimoMovStickMs >= 200L) {
+                    ultimoMovStickMs = now;
+                    moverSeleccionMenu(v > 0f ? 1 : -1);
+                } else if (Math.abs(v) < 0.25f) {
+                    ultimoMovStickMs = 0L;
+                }
+            }
+            return true;
+        }
+
+        if (esMando) {
+            float lx = event.getAxisValue(MotionEvent.AXIS_X);
+            float ly = event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            float l2 = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float r2 = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
+            padLX = lx;
+            padLY = ly;
+            padRX = rx;
+            padRY = ry;
+            padHatX = hx;
+            padHatY = hy;
+            padL2 = l2;
+            padR2 = r2;
+            if (Math.abs(lx) > 0.15f || Math.abs(ly) > 0.15f
+                    || Math.abs(rx) > 0.15f || Math.abs(ry) > 0.15f
+                    || Math.abs(hx) > 0.15f || Math.abs(hy) > 0.15f
+                    || l2 > 0.15f || r2 > 0.15f) {
+                padActivo = true;
+            }
+        }
+        return super.dispatchGenericMotionEvent(event);
     }
 
     private void toggleMenu() {
@@ -67,6 +247,9 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     private void abrirMenu() {
         menuAbierto = true;
+        menuIndice = 0;
+        ultimoMovStickMs = 0L;
+        resetPadState();
         actualizarEtiquetas();
         if (overlayMenu != null) {
             overlayMenu.setVisibility(View.VISIBLE);
@@ -75,9 +258,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         if (mUnityPlayer != null) {
             mUnityPlayer.pause();
         }
-        if (btnResume != null) {
-            btnResume.requestFocus();
-        }
+        actualizarFocoMenu();
     }
 
     void cerrarMenu() {
@@ -89,6 +270,39 @@ public class JuegoActivity extends UnityPlayerActivity {
             mUnityPlayer.resume();
         }
         Estilo.pantallaCompleta(this);
+    }
+
+    private void moverSeleccionMenu(int delta) {
+        if (menuBotones == null || menuBotones.length == 0) return;
+        menuIndice = (menuIndice + delta + menuBotones.length) % menuBotones.length;
+        actualizarFocoMenu();
+    }
+
+    private void actualizarFocoMenu() {
+        if (menuBotones == null) return;
+        for (int i = 0; i < menuBotones.length; i++) {
+            Button b = menuBotones[i];
+            if (b == null) continue;
+            boolean sel = (i == menuIndice);
+            GradientDrawable bg;
+            if (i == 0) {
+                bg = new GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[] { Estilo.CARMESI, Estilo.AMBAR });
+                bg.setCornerRadius(Estilo.dp(this, 14));
+            } else {
+                bg = Estilo.fondo(this, sel ? Color.rgb(52, 60, 82) : Estilo.CONTROL, 14);
+            }
+            if (sel) {
+                bg.setStroke(Estilo.dp(this, 3), Estilo.AMBAR);
+            }
+            b.setBackground(bg);
+            b.setForeground(null);
+            b.animate().scaleX(sel ? 1.04f : 1f).scaleY(sel ? 1.04f : 1f).setDuration(90).start();
+            if (sel) {
+                b.requestFocus();
+            }
+        }
     }
 
     void actualizarEtiquetas() {
@@ -115,7 +329,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         overlayMenu.setBackgroundColor(Color.argb(190, 6, 8, 14));
         overlayMenu.setVisibility(View.GONE);
         overlayMenu.setClickable(true);
-        overlayMenu.setFocusable(true);
+        overlayMenu.setFocusable(false);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -136,28 +350,21 @@ public class JuegoActivity extends UnityPlayerActivity {
         card.addView(sep, sp);
 
         btnResume = Estilo.boton(this, "Reanudar partida", true);
-        btnResume.setOnClickListener(new AccionClick(this, 0));
-        card.addView(btnResume, lpBtn());
-
         btnTouch = Estilo.boton(this, "Controles táctiles: Auto", false);
-        btnTouch.setOnClickListener(new AccionClick(this, 1));
-        card.addView(btnTouch, lpBtn());
-
         btnAspect = Estilo.boton(this, "Aspecto: Nativa", false);
-        btnAspect.setOnClickListener(new AccionClick(this, 2));
-        card.addView(btnAspect, lpBtn());
-
         btnFps = Estilo.boton(this, "FPS objetivo: 60 Hz", false);
-        btnFps.setOnClickListener(new AccionClick(this, 3));
-        card.addView(btnFps, lpBtn());
-
         Button btnLauncher = Estilo.boton(this, "Volver al Launcher", false);
-        btnLauncher.setOnClickListener(new AccionClick(this, 4));
-        card.addView(btnLauncher, lpBtn());
-
         Button btnSalir = Estilo.boton(this, "Salir del juego", false);
-        btnSalir.setOnClickListener(new AccionClick(this, 5));
-        card.addView(btnSalir, lpBtn());
+
+        menuBotones = new Button[] { btnResume, btnTouch, btnAspect, btnFps, btnLauncher, btnSalir };
+        for (int i = 0; i < menuBotones.length; i++) {
+            Button b = menuBotones[i];
+            b.setFocusable(true);
+            b.setFocusableInTouchMode(true);
+            b.setOnFocusChangeListener(null);
+            b.setOnClickListener(new AccionClick(this, i));
+            card.addView(b, lpBtn());
+        }
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 Estilo.dp(this, 360), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
@@ -165,6 +372,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         addContentView(overlayMenu, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         actualizarEtiquetas();
+        actualizarFocoMenu();
     }
 
     private LinearLayout.LayoutParams lpBtn() {
@@ -174,25 +382,34 @@ public class JuegoActivity extends UnityPlayerActivity {
         return lp;
     }
 
-    void ejecutarAccion(int id) {
-        if (id == 0) {
-            cerrarMenu();
-        } else if (id == 1) {
-            int next = (Ajustes.touchMode(this) + 1) % 3;
+    private void ciclarOpcionMenu(int id, int dir) {
+        if (id == 1) {
+            int next = (Ajustes.touchMode(this) + dir + 3) % 3;
             Ajustes.setTouchMode(this, next);
             actualizarEtiquetas();
             notificarUnity();
         } else if (id == 2) {
-            int next = (Ajustes.aspectMode(this) + 1) % 3;
+            int next = (Ajustes.aspectMode(this) + dir + 3) % 3;
             Ajustes.setAspectMode(this, next);
             actualizarEtiquetas();
             notificarUnity();
         } else if (id == 3) {
+            int[] vals = { 30, 60, 120 };
             int cur = Ajustes.targetFps(this);
-            int next = cur == 60 ? 120 : (cur == 120 ? 30 : 60);
+            int idx = cur == 30 ? 0 : (cur == 120 ? 2 : 1);
+            int next = vals[(idx + dir + vals.length) % vals.length];
             Ajustes.setTargetFps(this, next);
             actualizarEtiquetas();
             notificarUnity();
+        }
+    }
+
+    void ejecutarAccion(int id) {
+        menuIndice = id;
+        if (id == 0) {
+            cerrarMenu();
+        } else if (id == 1 || id == 2 || id == 3) {
+            ciclarOpcionMenu(id, 1);
         } else if (id == 4) {
             Intent i = new Intent(this, LanzadorActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

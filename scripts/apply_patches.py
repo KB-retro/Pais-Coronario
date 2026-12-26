@@ -67,7 +67,7 @@ def main():
 
     # 3. Editor build & post-processor scripts
     editor_dir = os.path.join(assets, "Editor")
-    for fname in ("TierSettingsSync.cs", "GradleManifestPostProcessor.cs", "BuildAndroid.cs", "ShaderStripper.cs"):
+    for fname in ("TierSettingsSync.cs", "GradleManifestPostProcessor.cs", "BuildAndroid.cs", "ShaderStripper.cs", "RewiredAndroidSceneProcessor.cs"):
         src = os.path.join(REPO_ROOT, "unity-kit", fname)
         if os.path.exists(src):
             copy_if_changed(src, os.path.join(editor_dir, fname))
@@ -111,6 +111,32 @@ def main():
     for fname in os.listdir(shaders_src):
         if fname.endswith(".shader"):
             copy_if_changed(os.path.join(shaders_src, fname), os.path.join(shaders_dst, fname))
+
+    # 4b. Replace AssetRipper DummyShaderTextExporter TMP shaders in Assets/Resources/shaders/
+    # (87 of 101 TMP SDF materials reference these GUIDs directly)
+    res_shaders_dst = os.path.join(assets, "Resources", "shaders")
+    if os.path.isdir(res_shaders_dst):
+        for dst_name, src_name in (
+            ("tmp_sdf.shader", "TextMeshPro_Distance Field.shader"),
+            ("tmp_sdf-mobile.shader", "TextMeshPro_Mobile_Distance Field.shader"),
+            ("tmp_sprite.shader", "TextMeshPro_Sprite.shader"),
+        ):
+            src_path = os.path.join(shaders_src, src_name)
+            dst_path = os.path.join(res_shaders_dst, dst_name)
+            if os.path.isfile(src_path) and os.path.isfile(dst_path):
+                copy_if_changed(src_path, dst_path)
+
+    # 4c. Preserve Rewired_Core from IL2CPP managed stripping (needed for reflection bridge)
+    link_xml_path = os.path.join(assets, "link.xml")
+    link_xml_content = (
+        '<linker>\n'
+        '  <assembly fullname="Rewired_Core" preserve="all"/>\n'
+        '</linker>\n'
+    )
+    os.makedirs(os.path.dirname(link_xml_path), exist_ok=True)
+    if not os.path.isfile(link_xml_path) or open(link_xml_path, "r", encoding="utf-8").read() != link_xml_content:
+        with open(link_xml_path, "w", encoding="utf-8") as f:
+            f.write(link_xml_content)
 
     # 5. Guard Screen.SetResolution on Android
     guard_set_resolution(os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "general", "resolution", "ResolutionManager.cs"))

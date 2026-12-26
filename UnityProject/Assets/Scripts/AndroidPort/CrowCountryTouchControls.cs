@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using UnityEngine;
 
 namespace PaisCoronario.AndroidPort
@@ -6,6 +7,27 @@ namespace PaisCoronario.AndroidPort
     public class CrowCountryTouchControls : MonoBehaviour
     {
         public enum TouchVisibilityMode { Auto = 0, Always = 1, Off = 2 }
+
+        private const string CustomControllerTag = "AndroidPad";
+        private const float StickDeadzone = 0.15f;
+
+        // Bitmask matching JuegoActivity.java
+        private const int BIT_A = 1 << 0;
+        private const int BIT_B = 1 << 1;
+        private const int BIT_X = 1 << 2;
+        private const int BIT_Y = 1 << 3;
+        private const int BIT_L1 = 1 << 4;
+        private const int BIT_R1 = 1 << 5;
+        private const int BIT_L2 = 1 << 6;
+        private const int BIT_R2 = 1 << 7;
+        private const int BIT_START = 1 << 8;
+        private const int BIT_SELECT = 1 << 9;
+        private const int BIT_L3 = 1 << 10;
+        private const int BIT_R3 = 1 << 11;
+        private const int BIT_DPAD_UP = 1 << 12;
+        private const int BIT_DPAD_DOWN = 1 << 13;
+        private const int BIT_DPAD_LEFT = 1 << 14;
+        private const int BIT_DPAD_RIGHT = 1 << 15;
 
         private TouchVisibilityMode _mode = TouchVisibilityMode.Auto;
         private bool _touchVisible = true;
@@ -32,13 +54,60 @@ namespace PaisCoronario.AndroidPort
         private Texture2D _circleTex;
         private GUIStyle _labelStyle;
 
+        // Rewired reflection bridge (works cleanly even in Boot-only UnityProject without Rewired_Core.dll)
+        private Type _reInputType;
+        private PropertyInfo _isReadyProp;
+        private PropertyInfo _playersProp;
+        private EventInfo _inputUpdateEvent;
+        private Delegate _inputUpdateHandler;
+        private bool _rewiredSubscribed;
+        private object _customController;
+        private MethodInfo _setAxisValueMethod;
+        private MethodInfo _setButtonValueMethod;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaClass _juegoActivityClass;
+#endif
+
         public Vector2 StickValue => _stickValue;
 
         private void Awake()
         {
-            _mode = (TouchVisibilityMode)AndroidPortBootstrap.ReadLauncherInt("PC_TouchMode", PlayerPrefs.GetInt("PC_TouchMode", 0));
+            RefreshPrefs();
             InitButtons();
+            InitJavaBridge();
+            InitRewiredTypes();
             RefreshGamepadPresence();
+        }
+
+        private void OnEnable()
+        {
+            TrySubscribeRewired();
+        }
+
+        private void OnDisable()
+        {
+            UnsubscribeRewired();
+        }
+
+        private void OnDestroy()
+        {
+            UnsubscribeRewired();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_juegoActivityClass != null)
+            {
+                _juegoActivityClass.Dispose();
+                _juegoActivityClass = null;
+            }
+#endif
+        }
+
+        public void RefreshPrefs()
+        {
+            _mode = (TouchVisibilityMode)AndroidPortBootstrap.ReadLauncherInt("PC_TouchMode", PlayerPrefs.GetInt("PC_TouchMode", 0));
+            RefreshGamepadPresence();
+            if (_mode == TouchVisibilityMode.Always) _touchVisible = true;
+            else if (_mode == TouchVisibilityMode.Off && _hasPhysicalGamepad) _touchVisible = false;
         }
 
         private void InitButtons()
@@ -58,15 +127,220 @@ namespace PaisCoronario.AndroidPort
             };
         }
 
+        private void InitJavaBridge()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                _juegoActivityClass = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+            }
+            catch (Exception)
+            {
+                _juegoActivityClass = null;
+            }
+#endif
+        }
+
+        private void InitRewiredTypes()
+        {
+            _reInputType = Type.GetType("Rewired.ReInput, Rewired_Core");
+            if (_reInputType == null) return;
+            _isReadyProp = _reInputType.GetProperty("isReady", BindingFlags.Public | BindingFlags.Static);
+            _playersProp = _reInputType.GetProperty("players", BindingFlags.Public | BindingFlags.Static);
+            _inputUpdateEvent = _reInputType.GetEvent("InputSourceUpdateEvent", BindingFlags.Public | BindingFlags.Static);
+            TrySubscribeRewired();
+        }
+
+        private void TrySubscribeRewired()
+        {
+            if (_rewiredSubscribed || _reInputType == null || _isReadyProp == null || _inputUpdateEvent == null) return;
+            try
+            {
+                bool ready = (bool)_isReadyProp.GetValue(null, null);
+                if (!ready) return;
+                var mi = typeof(CrowCountryTouchControls).GetMethod(nameof(OnInputSourceUpdate), BindingFlags.NonPublic | BindingFlags.Instance);
+                _inputUpdateHandler = Delegate.CreateDelegate(_inputUpdateEvent.EventHandlerType, this, mi);
+                _inputUpdateEvent.AddEventHandler(null, _inputUpdateHandler);
+                _rewiredSubscribed = true;
+                ResolveCustomController();
+            }
+            catch (Exception)
+            {
+                _rewiredSubscribed = false;
+            }
+        }
+
+        private void UnsubscribeRewired()
+        {
+            if (!_rewiredSubscribed || _inputUpdateEvent == null || _inputUpdateHandler == null) return;
+            try
+            {
+                _inputUpdateEvent.RemoveEventHandler(null, _inputUpdateHandler);
+            }
+            catch (Exception) { }
+            _rewiredSubscribed = false;
+            _customController = null;
+        }
+
+        private void ResolveCustomController()
+        {
+            if (_playersProp == null) return;
+            object players = _playersProp.GetValue(null, null);
+            if (players == null) return;
+            var getPlayer = players.GetType().GetMethod("GetPlayer", new[] { typeof(int) });
+            object player = getPlayer != null ? getPlayer.Invoke(players, new object[] { 0 }) : null;
+            if (player == null) return;
+            var controllers = player.GetType().GetProperty("controllers")?.GetValue(player, null);
+            if (controllers == null) return;
+
+            var ccType = Type.GetType("Rewired.CustomController, Rewired_Core");
+            if (ccType == null) return;
+
+            // Call player.controllers.GetControllerWithTag<CustomController>("AndroidPad")
+            foreach (var m in controllers.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (m.Name == "GetControllerWithTag" && m.IsGenericMethodDefinition && m.GetParameters().Length == 1)
+                {
+                    var gm = m.MakeGenericMethod(ccType);
+                    _customController = gm.Invoke(controllers, new object[] { CustomControllerTag });
+                    break;
+                }
+            }
+
+            if (_customController != null)
+            {
+                _setAxisValueMethod = ccType.GetMethod("SetAxisValue", new[] { typeof(int), typeof(float) });
+                _setButtonValueMethod = ccType.GetMethod("SetButtonValue", new[] { typeof(int), typeof(bool) });
+            }
+        }
+
+        private static float ApplyDeadzone(float v)
+        {
+            return Mathf.Abs(v) < StickDeadzone ? 0f : Mathf.Clamp(v, -1f, 1f);
+        }
+
+        private bool IsTouchActionHeld(int actionId)
+        {
+            if (_buttons == null) return false;
+            for (int i = 0; i < _buttons.Length; i++)
+            {
+                if (_buttons[i].Held && (_buttons[i].ActionId == actionId || _buttons[i].SecondaryActionId == actionId))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void OnInputSourceUpdate()
+        {
+            if (_customController == null)
+            {
+                ResolveCustomController();
+                if (_customController == null) return;
+            }
+
+            int pButtons = 0;
+            float pLX = 0f, pLY = 0f, pRX = 0f, pRY = 0f, pHX = 0f, pHY = 0f, pL2 = 0f, pR2 = 0f;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_juegoActivityClass != null)
+            {
+                try
+                {
+                    pButtons = _juegoActivityClass.GetStatic<int>("padButtons");
+                    pLX = _juegoActivityClass.GetStatic<float>("padLX");
+                    pLY = _juegoActivityClass.GetStatic<float>("padLY");
+                    pRX = _juegoActivityClass.GetStatic<float>("padRX");
+                    pRY = _juegoActivityClass.GetStatic<float>("padRY");
+                    pHX = _juegoActivityClass.GetStatic<float>("padHatX");
+                    pHY = _juegoActivityClass.GetStatic<float>("padHatY");
+                    pL2 = _juegoActivityClass.GetStatic<float>("padL2");
+                    pR2 = _juegoActivityClass.GetStatic<float>("padR2");
+                }
+                catch (Exception) { }
+            }
+#endif
+            float lx = ApplyDeadzone(pLX);
+            float ly = ApplyDeadzone(-pLY);
+            float rx = ApplyDeadzone(pRX);
+            float ry = ApplyDeadzone(-pRY);
+
+            if (_stickFingerId != -1 || _stickValue.sqrMagnitude > 0.0001f)
+            {
+                lx = _stickValue.x;
+                ly = _stickValue.y;
+            }
+
+            float dx = ApplyDeadzone(pHX);
+            float dy = ApplyDeadzone(-pHY);
+            if ((pButtons & BIT_DPAD_RIGHT) != 0) dx = 1f;
+            else if ((pButtons & BIT_DPAD_LEFT) != 0) dx = -1f;
+            if ((pButtons & BIT_DPAD_UP) != 0) dy = 1f;
+            else if ((pButtons & BIT_DPAD_DOWN) != 0) dy = -1f;
+
+            bool bL1 = (pButtons & BIT_L1) != 0;
+            bool bR1 = (pButtons & BIT_R1) != 0;
+            bool bL2 = (pButtons & BIT_L2) != 0 || pL2 > 0.35f;
+            bool bR2 = (pButtons & BIT_R2) != 0 || pR2 > 0.35f;
+            bool bX = (pButtons & BIT_X) != 0;
+
+            try
+            {
+                if (_setAxisValueMethod != null)
+                {
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 0, lx });
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 1, ly });
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 2, rx });
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 3, ry });
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 4, dx });
+                    _setAxisValueMethod.Invoke(_customController, new object[] { 5, dy });
+                }
+
+                if (_setButtonValueMethod != null)
+                {
+                    // Button indices match RewiredAndroidSceneProcessor.ButtonActionIds
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 0, (pButtons & BIT_Y) != 0 || IsTouchActionHeld(0) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 1, (pButtons & BIT_A) != 0 || IsTouchActionHeld(2) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 2, bX || IsTouchActionHeld(3) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 3, (pButtons & BIT_B) != 0 || IsTouchActionHeld(4) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 4, (pButtons & BIT_START) != 0 || IsTouchActionHeld(5) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 5, (pButtons & BIT_SELECT) != 0 || IsTouchActionHeld(6) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 6, bR1 || IsTouchActionHeld(7) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 7, bL1 || IsTouchActionHeld(8) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 8, bR2 || IsTouchActionHeld(9) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 9, bL2 || IsTouchActionHeld(10) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 10, (pButtons & BIT_L3) != 0 });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 11, (pButtons & BIT_R3) != 0 });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 12, bR1 || bR2 || IsTouchActionHeld(20) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 13, bL1 || bL2 || IsTouchActionHeld(21) });
+                    _setButtonValueMethod.Invoke(_customController, new object[] { 14, bX || IsTouchActionHeld(22) });
+                }
+            }
+            catch (Exception) { }
+        }
+
         private void RefreshGamepadPresence()
         {
-            string[] names = Input.GetJoystickNames();
             bool any = false;
-            if (names != null)
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_juegoActivityClass != null)
             {
-                for (int i = 0; i < names.Length; i++)
+                try
                 {
-                    if (!string.IsNullOrEmpty(names[i])) { any = true; break; }
+                    any = _juegoActivityClass.GetStatic<bool>("padActivo");
+                }
+                catch (Exception) { }
+            }
+#endif
+            if (!any)
+            {
+                string[] names = Input.GetJoystickNames();
+                if (names != null)
+                {
+                    for (int i = 0; i < names.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(names[i])) { any = true; break; }
+                    }
                 }
             }
             _hasPhysicalGamepad = any;
@@ -83,6 +357,11 @@ namespace PaisCoronario.AndroidPort
 
         private void Update()
         {
+            if (!_rewiredSubscribed)
+            {
+                TrySubscribeRewired();
+            }
+
             if (Time.unscaledTime >= _nextJoystickPollTime)
             {
                 _nextJoystickPollTime = Time.unscaledTime + 0.5f;
