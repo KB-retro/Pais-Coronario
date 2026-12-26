@@ -57,10 +57,10 @@ def main():
         os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "PMControllerType.cs"),
     )
 
-    # 2. Android runtime bootstrap + touch controls
+    # 2. Android runtime bootstrap + touch controls + postFX + cheats
     android_dir = os.path.join(assets, "Scripts", "AndroidPort")
-    copy_if_changed(os.path.join(REPO_ROOT, "patches", "AndroidPortBootstrap.cs"), os.path.join(android_dir, "AndroidPortBootstrap.cs"))
-    copy_if_changed(os.path.join(REPO_ROOT, "patches", "CrowCountryTouchControls.cs"), os.path.join(android_dir, "CrowCountryTouchControls.cs"))
+    for fname in ("AndroidPortBootstrap.cs", "CrowCountryTouchControls.cs", "PaisCoronarioPostFX.cs", "CrowCountryCheats.cs"):
+        copy_if_changed(os.path.join(REPO_ROOT, "patches", fname), os.path.join(android_dir, fname))
     bootloader_src = os.path.join(REPO_ROOT, "UnityProject", "Assets", "Scripts", "AndroidPort", "BootLoader.cs")
     if os.path.isfile(bootloader_src):
         copy_if_changed(bootloader_src, os.path.join(android_dir, "BootLoader.cs"))

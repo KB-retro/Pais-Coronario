@@ -1,0 +1,274 @@
+package es.kbretro.paiscoronario;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.unity3d.player.UnityPlayer;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Catálogo oficial de los 15 logros de Steam de Crow Country (AppID 1996010)
+ *  con persistencia compartida entre el proceso :juego y el lanzador (estilo Ferrari-Chic). */
+final class Logros {
+    static final class Logro {
+        final String id;
+        final String titulo;
+        final String descripcion;
+        final boolean oculto;
+
+        Logro(String id, String titulo, String descripcion, boolean oculto) {
+            this.id = id;
+            this.titulo = titulo;
+            this.descripcion = descripcion;
+            this.oculto = oculto;
+        }
+    }
+
+    interface Oyente {
+        void alDesbloquear(String id);
+    }
+
+    static volatile Oyente oyente;
+    private static final String ARCHIVO = "logros_crow.properties";
+
+    static final Logro[] TODOS = {
+        new Logro("CHECKING_IN", "Hablar con un amigo",
+                "Habla con Arthur cuando está esperando en el coche.", false),
+        new Logro("SHOTGUN", "Escopeta",
+                "Encuentra la escopeta.", false),
+        new Logro("MAGNUM", "Revólver Magnum",
+                "Encuentra el revólver Magnum.", false),
+        new Logro("SECRET_MAP", "Mapa secreto",
+                "Encuentra el mapa de secretos.", false),
+        new Logro("FLAMETHROWER", "Lanzallamas",
+                "Encuentra el lanzallamas.", false),
+        new Logro("RUNNING_SHOES", "Zapatillas de correr",
+                "Encuentra las zapatillas de correr secretas.", false),
+        new Logro("MED_KIT_PRO", "Botiquín Pro",
+                "Mejora la potencia de los botiquines.", false),
+        new Logro("QUIZMASTER", "Rey del Quiz",
+                "Consigue 5 puntos o más en la recreativa Mermaid Quiz.", false),
+        new Logro("WISHES_GRANTED", "Deseos cumplidos",
+                "Mejora las cuatro armas.", true),
+        new Logro("THOROUGH", "Minucioso",
+                "Derrota a los cuatro mini-jefes opcionales.", true),
+        new Logro("SECRET_HUNTER", "Cazador de secretos",
+                "Encuentra los 15 secretos ocultos.", true),
+        new Logro("COMPLETE", "Completado",
+                "Completa el juego.", false),
+        new Logro("B_RANK", "Rango B",
+                "Consigue al menos rango B y desbloquea la Palanca.", true),
+        new Logro("A_RANK", "Rango A",
+                "Consigue al menos rango A y desbloquea el Lanzacuervos.", true),
+        new Logro("S_RANK", "Rango S",
+                "Consigue rango S y desbloquea las Alas de Cuervo.", true),
+    };
+
+    private Logros() {}
+
+    static Logro buscar(String id) {
+        if (id == null) return null;
+        for (Logro l : TODOS) {
+            if (l.id.equalsIgnoreCase(id)) return l;
+        }
+        return null;
+    }
+
+    private static Context contextoApp() {
+        try {
+            if (UnityPlayer.currentActivity != null) {
+                return UnityPlayer.currentActivity.getApplicationContext();
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static File archivoLogros(Context c) {
+        return new File(c.getFilesDir(), ARCHIVO);
+    }
+
+    static synchronized Set<String> desbloqueados(Context c) {
+        Set<String> res = new HashSet<>();
+        if (c == null) return res;
+        File f = archivoLogros(c);
+        if (!f.isFile()) return res;
+        try {
+            List<String> lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+            for (String line : lines) {
+                String t = line.trim();
+                if (!t.isEmpty() && !t.startsWith("#")) {
+                    res.add(t);
+                }
+            }
+        } catch (IOException ignored) {}
+        return res;
+    }
+
+    private static synchronized void guardar(Context c, Set<String> set) {
+        if (c == null) return;
+        File f = archivoLogros(c);
+        File tmp = new File(c.getFilesDir(), ARCHIVO + ".tmp");
+        StringBuilder sb = new StringBuilder();
+        for (String id : set) {
+            sb.append(id).append('\n');
+        }
+        try (OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
+            w.write(sb.toString());
+            w.flush();
+        } catch (IOException ignored) {
+            return;
+        }
+        if (!tmp.renameTo(f)) {
+            f.delete();
+            tmp.renameTo(f);
+        }
+    }
+
+    /** Llamado desde Unity (SteamworksAPI.cs) vía JNI cuando se desbloquea un logro. */
+    public static boolean desbloquearDesdeUnity(String id) {
+        if (id == null || id.trim().isEmpty()) return false;
+        String clean = id.trim();
+        Context c = contextoApp();
+        if (c == null) return false;
+        Set<String> set = desbloqueados(c);
+        boolean nuevo = set.add(clean);
+        if (nuevo) {
+            guardar(c, set);
+            Oyente o = oyente;
+            if (o != null) o.alDesbloquear(clean);
+        }
+        return true;
+    }
+
+    /** Llamado desde Unity (SteamworksAPI.cs) vía JNI. */
+    public static boolean estaDesbloqueado(String id) {
+        if (id == null || id.trim().isEmpty()) return false;
+        Context c = contextoApp();
+        return c != null && desbloqueados(c).contains(id.trim());
+    }
+
+    /** Llamado desde Unity (SteamworksAPI.cs) vía JNI. */
+    public static boolean limpiarDesdeUnity(String id) {
+        if (id == null || id.trim().isEmpty()) return false;
+        Context c = contextoApp();
+        if (c == null) return false;
+        Set<String> set = desbloqueados(c);
+        if (set.remove(id.trim())) {
+            guardar(c, set);
+        }
+        return true;
+    }
+
+    static LinearLayout construirPanel(Context c, boolean compacto) {
+        LinearLayout panel = new LinearLayout(c);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(Estilo.panel(c));
+        int p = Estilo.dp(c, compacto ? 12 : 14);
+        panel.setPadding(p, p, p, p);
+
+        Set<String> ok = desbloqueados(c);
+        TextView titulo = Estilo.texto(c,
+                "🏆 Logros de Steam  ·  " + ok.size() + " / " + TODOS.length,
+                compacto ? 16 : 17, Estilo.AMBAR, true);
+        titulo.setGravity(Gravity.CENTER);
+        panel.addView(titulo);
+
+        ScrollView scroll = new ScrollView(c);
+        scroll.setFocusable(false);
+        LinearLayout lista = new LinearLayout(c);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        lista.setClipChildren(false);
+        lista.setClipToPadding(false);
+        int lpPad = Estilo.dp(c, 4);
+        lista.setPadding(lpPad, lpPad, lpPad, lpPad);
+        scroll.addView(lista);
+
+        for (Logro l : TODOS) {
+            boolean desbl = ok.contains(l.id);
+            LinearLayout fila = new LinearLayout(c);
+            fila.setOrientation(LinearLayout.HORIZONTAL);
+            fila.setGravity(Gravity.CENTER_VERTICAL);
+            int fp = Estilo.dp(c, 10);
+            fila.setPadding(fp, fp, fp, fp);
+            fila.setBackground(Estilo.fondo(c,
+                    desbl ? Color.argb(175, 42, 62, 54) : Color.argb(135, 34, 40, 56), 12));
+            Estilo.foco(fila, 12);
+
+            TextView badge = Estilo.texto(c, desbl ? "🏆" : "🔒", 18,
+                    desbl ? Estilo.AMBAR : Estilo.TENUE, true);
+            badge.setPadding(0, 0, Estilo.dp(c, 10), 0);
+            fila.addView(badge);
+
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(Estilo.texto(c, l.titulo, 14,
+                    desbl ? Estilo.TEXTO : Estilo.TENUE, true));
+            String desc = (!desbl && l.oculto) ? "Logro oculto. Sigue explorando Crow Country." : l.descripcion;
+            col.addView(Estilo.texto(c, desc, 12,
+                    desbl ? Estilo.CIAN : Estilo.TENUE, false));
+            fila.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            TextView estado = Estilo.texto(c, desbl ? "DESBLOQUEADO" : "BLOQUEADO",
+                    11, desbl ? Estilo.AMBAR : Estilo.TENUE, true);
+            fila.addView(estado);
+
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+            flp.bottomMargin = Estilo.dp(c, 6);
+            lista.addView(fila, flp);
+        }
+
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        slp.topMargin = Estilo.dp(c, 10);
+        panel.addView(scroll, slp);
+
+        TextView ayuda = Estilo.texto(c, "▲ / ▼ desplazarse  ·  Ⓑ volver", 11, Estilo.TENUE, false);
+        ayuda.setGravity(Gravity.CENTER);
+        ayuda.setPadding(0, Estilo.dp(c, 6), 0, 0);
+        panel.addView(ayuda);
+
+        panel.setTag(lista);
+        return panel;
+    }
+
+    static AlertDialog mostrarDialogo(Context c, Runnable alCerrar) {
+        LinearLayout panel = construirPanel(c, true);
+        AlertDialog dlg = new AlertDialog.Builder(c).setView(panel).create();
+        dlg.setOnDismissListener(d -> {
+            if (alCerrar != null) alCerrar.run();
+        });
+        dlg.setOnKeyListener((d, kc, ev) -> {
+            if ((kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_BACK)
+                    && ev.getAction() == KeyEvent.ACTION_UP) {
+                dlg.dismiss();
+                return true;
+            }
+            return false;
+        });
+        Window w = dlg.getWindow();
+        if (w != null) w.setBackgroundDrawableResource(android.R.color.transparent);
+        dlg.show();
+        if (w != null) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = Estilo.dp(c, 520);
+            lp.height = Estilo.dp(c, 380);
+            w.setAttributes(lp);
+        }
+        return dlg;
+    }
+}

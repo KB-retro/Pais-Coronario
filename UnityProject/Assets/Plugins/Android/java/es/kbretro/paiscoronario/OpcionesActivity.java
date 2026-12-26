@@ -16,12 +16,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Opciones por secciones (Juego, Imagen, Controles, Créditos) estilo Ferrari-Chic.
+/** Opciones por secciones (Juego, Imagen, Controles, Trucos, Créditos) estilo Ferrari-Chic.
  *  Con mando: arriba/abajo elige, izquierda/derecha o Ⓐ cambia, L1/R1 cambia de
  *  sección y Ⓑ vuelve. «Calidad gráfica» abre directamente la sección Imagen. */
 public final class OpcionesActivity extends Activity {
     static final String SECCION = "seccion";
-    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Créditos" };
+    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos", "Créditos" };
 
     private int seccion;
     private LinearLayout pestanas, filas;
@@ -109,6 +109,13 @@ public final class OpcionesActivity extends Activity {
         switch (seccion) {
             case 0:
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
+                int nLogros = Logros.desbloqueados(c).size();
+                Button btnLogros = Estilo.boton(this, "🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false);
+                btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
+                LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
+                lpl.topMargin = Estilo.dp(this, 6);
+                lpl.bottomMargin = Estilo.dp(this, 6);
+                filas.addView(btnLogros, lpl);
                 String src = Ajustes.dataSource(c);
                 String estadoDatos = Ajustes.datosImportados(c)
                         ? ("Importados desde " + ("zip".equals(src) ? "archivo ZIP" : "carpeta PC"))
@@ -124,8 +131,20 @@ public final class OpcionesActivity extends Activity {
                 fila("Frecuencia objetivo",
                         new String[] { "30 FPS", "60 FPS", "120 FPS" },
                         new PrefValor(c, PrefValor.FPS));
-                fila("Filtro CRT", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
-                fila("Dithering PSX", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
+                fila("Escala de resolución",
+                        new String[] { "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)" },
+                        new PrefValor(c, PrefValor.RES_SCALE));
+                fila("Antialiasing / Reescalado",
+                        new String[] { "Desactivado", "FXAA", "AMD CAS (Nitidez)", "AMD FSR 1.0", "FXAA + AMD FSR 1.0" },
+                        new PrefValor(c, PrefValor.UPSCALER));
+                fila("Nitidez FSR / CAS",
+                        new String[] { "Suave", "Media", "Alta", "Máxima" },
+                        new PrefValor(c, PrefValor.SHARPNESS));
+                fila("Filtro visual",
+                        new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos" },
+                        new PrefValor(c, PrefValor.VISUAL_FILTER));
+                fila("Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
+                fila("Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
                 restablecer();
                 break;
 
@@ -134,6 +153,19 @@ public final class OpcionesActivity extends Activity {
                         new String[] { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" },
                         new PrefValor(c, PrefValor.TOUCH));
                 nota("Mando físico: " + (Estilo.hayMando() ? "Detectado" : "No detectado (táctil disponible automáticamente)"));
+                restablecer();
+                break;
+
+            case 3:
+                fila("Salud infinita (Modo Dios)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_GOD));
+                fila("Munición infinita", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_AMMO));
+                fila("Reloj congelado (Rango S)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_TIMER));
+                fila("Linterna potente (Sin oscuridad)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_BRIGHT));
+                fila("Desbloquear extras (Steam)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_UNLOCK));
+                fila("Velocidad del juego",
+                        new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" },
+                        new PrefValor(c, PrefValor.CHEAT_SPEED));
+                nota("Trucos inspirados en Ferrari-Chic y las ventajas desbloqueables de Steam. Puedes ajustarlos también en vivo desde el Menú Rápido (Botón Atrás).");
                 restablecer();
                 break;
 
@@ -154,6 +186,16 @@ public final class OpcionesActivity extends Activity {
         static final int CRT = 3;
         static final int DITHER = 4;
         static final int TOUCH = 5;
+        static final int UPSCALER = 6;
+        static final int RES_SCALE = 7;
+        static final int SHARPNESS = 8;
+        static final int VISUAL_FILTER = 9;
+        static final int CHEAT_GOD = 10;
+        static final int CHEAT_AMMO = 11;
+        static final int CHEAT_TIMER = 12;
+        static final int CHEAT_BRIGHT = 13;
+        static final int CHEAT_UNLOCK = 14;
+        static final int CHEAT_SPEED = 15;
         private static final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -176,6 +218,16 @@ public final class OpcionesActivity extends Activity {
                 case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
                 case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
                 case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
+                case UPSCALER: return Math.max(0, Math.min(4, Ajustes.upscaler(c)));
+                case RES_SCALE: return Math.max(0, Math.min(4, Ajustes.resScale(c)));
+                case SHARPNESS: return Math.max(0, Math.min(3, Ajustes.sharpness(c)));
+                case VISUAL_FILTER: return Math.max(0, Math.min(7, Ajustes.visualFilter(c)));
+                case CHEAT_GOD: return Ajustes.cheatGod(c) ? 1 : 0;
+                case CHEAT_AMMO: return Ajustes.cheatAmmo(c) ? 1 : 0;
+                case CHEAT_TIMER: return Ajustes.cheatTimer(c) ? 1 : 0;
+                case CHEAT_BRIGHT: return Ajustes.cheatBright(c) ? 1 : 0;
+                case CHEAT_UNLOCK: return Ajustes.cheatUnlock(c) ? 1 : 0;
+                case CHEAT_SPEED: return Math.max(0, Math.min(5, Ajustes.cheatSpeed(c)));
                 default: return 0;
             }
         }
@@ -200,6 +252,36 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case TOUCH:
                     Ajustes.setTouchMode(c, v);
+                    break;
+                case UPSCALER:
+                    Ajustes.setUpscaler(c, v);
+                    break;
+                case RES_SCALE:
+                    Ajustes.setResScale(c, v);
+                    break;
+                case SHARPNESS:
+                    Ajustes.setSharpness(c, v);
+                    break;
+                case VISUAL_FILTER:
+                    Ajustes.setVisualFilter(c, v);
+                    break;
+                case CHEAT_GOD:
+                    Ajustes.setCheatGod(c, v == 1);
+                    break;
+                case CHEAT_AMMO:
+                    Ajustes.setCheatAmmo(c, v == 1);
+                    break;
+                case CHEAT_TIMER:
+                    Ajustes.setCheatTimer(c, v == 1);
+                    break;
+                case CHEAT_BRIGHT:
+                    Ajustes.setCheatBright(c, v == 1);
+                    break;
+                case CHEAT_UNLOCK:
+                    Ajustes.setCheatUnlock(c, v == 1);
+                    break;
+                case CHEAT_SPEED:
+                    Ajustes.setCheatSpeed(c, v);
                     break;
                 default:
                     break;
@@ -258,11 +340,23 @@ public final class OpcionesActivity extends Activity {
                 case 1:
                     e.remove(Ajustes.K_ASPECT)
                      .remove(Ajustes.K_TARGET_FPS)
+                     .remove(Ajustes.K_RES_SCALE)
+                     .remove(Ajustes.K_UPSCALER)
+                     .remove(Ajustes.K_SHARPNESS)
+                     .remove(Ajustes.K_VISUAL_FILTER)
                      .remove(Ajustes.K_CRT_FILTER)
                      .remove(Ajustes.K_PSX_DITHER);
                     break;
                 case 2:
                     e.remove(Ajustes.K_TOUCH_MODE);
+                    break;
+                case 3:
+                    e.remove(Ajustes.K_CHEAT_GOD)
+                     .remove(Ajustes.K_CHEAT_AMMO)
+                     .remove(Ajustes.K_CHEAT_TIMER)
+                     .remove(Ajustes.K_CHEAT_BRIGHT)
+                     .remove(Ajustes.K_CHEAT_UNLOCK)
+                     .remove(Ajustes.K_CHEAT_SPEED);
                     break;
                 default:
                     break;

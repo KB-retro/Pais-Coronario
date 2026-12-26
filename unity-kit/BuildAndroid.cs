@@ -180,6 +180,16 @@ public static class BuildAndroid
         string[] names =
         {
             "SFBStandard",
+            "SFB/CC01GrainCRTBrown",
+            "SFB/CC02RedDitherPoster",
+            "SFB/CC03BlurChromatic",
+            "SFB/CC03BlurChromaticAlpha",
+            "SFB/CC04NoiseColourVignette",
+            "SFB/CC04NoiseColourVignetteAlpha",
+            "Hidden/Flashback 94/Color Quantize",
+            "Hidden/PaisCoronario/FSR1",
+            "Hidden/PaisCoronario/FXAA",
+            "Hidden/PaisCoronario/Filters",
             "Unlit/UIPixelate",
             "Unlit/TransparentColor",
             "Unlit/Transparent",

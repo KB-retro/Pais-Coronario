@@ -28,6 +28,7 @@ namespace PaisCoronario.AndroidPort
                 DontDestroyOnLoad(go);
                 _instance = go.AddComponent<AndroidPortBootstrap>();
                 go.AddComponent<CrowCountryTouchControls>();
+                go.AddComponent<CrowCountryCheats>();
             }
         }
 
@@ -49,6 +50,7 @@ namespace PaisCoronario.AndroidPort
             ApplyFrameRate();
             Input.simulateMouseWithTouches = false;
             ApplyResponsiveAspect();
+            AttachPostFXToCameras();
             RebindUnsupportedShaders();
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
         }
@@ -64,6 +66,7 @@ namespace PaisCoronario.AndroidPort
             if (_nextShaderCheck > 0f && Time.realtimeSinceStartup >= _nextShaderCheck)
             {
                 _nextShaderCheck = 0f;
+                AttachPostFXToCameras();
                 RebindUnsupportedShaders();
             }
         }
@@ -72,10 +75,40 @@ namespace PaisCoronario.AndroidPort
         {
             ApplyFrameRate();
             ApplyResponsiveAspect();
+            AttachPostFXToCameras();
             var tc = GetComponent<CrowCountryTouchControls>();
             if (tc != null)
             {
                 tc.SendMessage("RefreshPrefs", SendMessageOptions.DontRequireReceiver);
+            }
+            var cheats = GetComponent<CrowCountryCheats>();
+            if (cheats != null)
+            {
+                cheats.SendMessage("RefreshPrefs", SendMessageOptions.DontRequireReceiver);
+            }
+            var fxList = FindObjectsOfType<PaisCoronarioPostFX>(true);
+            for (int i = 0; i < fxList.Length; i++)
+            {
+                if (fxList[i] != null) fxList[i].RefreshPrefs();
+            }
+        }
+
+        private static void AttachPostFXToCameras()
+        {
+            var cams = FindObjectsOfType<Camera>(true);
+            for (int i = 0; i < cams.Length; i++)
+            {
+                var c = cams[i];
+                if (c == null || c.targetTexture != null) continue;
+                var fx = c.GetComponent<PaisCoronarioPostFX>();
+                if (fx == null)
+                {
+                    fx = c.gameObject.AddComponent<PaisCoronarioPostFX>();
+                }
+                else
+                {
+                    fx.RefreshPrefs();
+                }
             }
         }
 

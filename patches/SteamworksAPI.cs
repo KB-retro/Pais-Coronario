@@ -3,7 +3,7 @@ using com.sfbgames.general.promises;
 
 namespace com.sfbgames.general.apis
 {
-	// Android stub: replaces Facepunch.Steamworks dependency
+	// Android implementation: bridges Steamworks achievements to es.kbretro.paiscoronario.Logros
 	public class SteamworksAPI : AbstractAPI
 	{
 		private uint _fullGameID;
@@ -16,20 +16,79 @@ namespace com.sfbgames.general.apis
 		}
 
 		public override void OnSuspend(bool paused) { }
-		public override bool IsLoggedIn() => false;
+		public override bool IsLoggedIn() => true;
 		public override bool IsLoggingIn() => false;
 		public override IPromise<bool> LogIn() => Promise<bool>.Resolved(promisedValue: true);
 
 		public override IPromise<bool> LoadAchievements()
 		{
-			_isReadyForAchievements = false;
+			_isReadyForAchievements = true;
+			return Promise<bool>.Resolved(promisedValue: true);
+		}
+
+		public override IPromise<bool> SubmitAchievement(string id)
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			try
+			{
+				using (var cls = new AndroidJavaClass("es.kbretro.paiscoronario.Logros"))
+				{
+					bool ok = cls.CallStatic<bool>("desbloquearDesdeUnity", id ?? "");
+					return Promise<bool>.Resolved(promisedValue: ok);
+				}
+			}
+			catch (System.Exception) { }
+#endif
 			return Promise<bool>.Resolved(promisedValue: false);
 		}
 
-		public override IPromise<bool> SubmitAchievement(string id) => Promise<bool>.Resolved(promisedValue: false);
-		public override bool IsAchievementComplete(string id) => false;
-		public override IPromise<bool> ShowAchievements() => Promise<bool>.Resolved(promisedValue: false);
-		public override IPromise<bool> ClearAchievement(string id) => Promise<bool>.Resolved(promisedValue: false);
+		public override bool IsAchievementComplete(string id)
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			try
+			{
+				using (var cls = new AndroidJavaClass("es.kbretro.paiscoronario.Logros"))
+				{
+					return cls.CallStatic<bool>("estaDesbloqueado", id ?? "");
+				}
+			}
+			catch (System.Exception) { }
+#endif
+			return false;
+		}
+
+		public override IPromise<bool> ShowAchievements()
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			try
+			{
+				using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+				using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+				{
+					activity.Call("abrirLogrosDesdeUnity");
+					return Promise<bool>.Resolved(promisedValue: true);
+				}
+			}
+			catch (System.Exception) { }
+#endif
+			return Promise<bool>.Resolved(promisedValue: false);
+		}
+
+		public override IPromise<bool> ClearAchievement(string id)
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			try
+			{
+				using (var cls = new AndroidJavaClass("es.kbretro.paiscoronario.Logros"))
+				{
+					bool ok = cls.CallStatic<bool>("limpiarDesdeUnity", id ?? "");
+					return Promise<bool>.Resolved(promisedValue: ok);
+				}
+			}
+			catch (System.Exception) { }
+#endif
+			return Promise<bool>.Resolved(promisedValue: false);
+		}
 
 		public override void ShowStorePage()
 		{

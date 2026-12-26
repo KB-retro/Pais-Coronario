@@ -17,16 +17,26 @@ final class Ajustes {
     private static final String PREFS = "pais_coronario_prefs";
     static final String PREFS_FILE = "pais_coronario_prefs.properties";
 
-    static final String K_TOUCH_MODE  = "PC_TouchMode";      // 0=Auto, 1=Siempre, 2=Desactivado
-    static final String K_TARGET_FPS  = "PC_TargetFps";      // 30, 60, 120
-    static final String K_ASPECT      = "PC_AspectMode";     // 0=Auto (16:9/4:3), 1=16:9, 2=4:3
-    static final String K_CRT_FILTER  = "PC_CrtFilter";      // true/false
-    static final String K_PSX_DITHER  = "PC_PsxDither";      // true/false
-    static final String K_DATA_READY  = "PC_DataReady";      // true cuando se verificó Crow Country_Data
-    static final String K_MUSICA      = "PC_MusicaLanzador"; // true/false
-    static final String K_SAF_URI     = "PC_SafTreeUri";     // URI del .zip o carpeta importada
-    static final String K_DATA_SOURCE = "PC_DataSource";     // "", "zip", "dir"
-    static final String K_OBB_ID      = "PC_ObbManifestId";  // ID de manifiesto OBB compilado
+    static final String K_TOUCH_MODE    = "PC_TouchMode";       // 0=Auto, 1=Siempre, 2=Desactivado
+    static final String K_TARGET_FPS    = "PC_TargetFps";       // 30, 60, 120
+    static final String K_ASPECT        = "PC_AspectMode";      // 0=Auto (16:9/4:3), 1=16:9, 2=4:3
+    static final String K_CRT_FILTER    = "PC_CrtFilter";       // true/false
+    static final String K_PSX_DITHER    = "PC_PsxDither";       // true/false
+    static final String K_UPSCALER      = "PC_Upscaler";        // 0=Off, 1=FXAA, 2=CAS, 3=FSR1, 4=FXAA+FSR1
+    static final String K_RES_SCALE     = "PC_ResScale";        // 0=0.5x, 1=0.75x, 2=1.0x, 3=1.25x, 4=1.5x
+    static final String K_SHARPNESS     = "PC_Sharpness";       // 0..3
+    static final String K_VISUAL_FILTER = "PC_VisualFilter";    // 0..7
+    static final String K_CHEAT_GOD     = "PC_Cheat_GodMode";   // true/false
+    static final String K_CHEAT_AMMO    = "PC_Cheat_InfiniteAmmo"; // true/false
+    static final String K_CHEAT_TIMER   = "PC_Cheat_FreezeTimer";  // true/false
+    static final String K_CHEAT_BRIGHT  = "PC_Cheat_FullBright";   // true/false
+    static final String K_CHEAT_UNLOCK  = "PC_Cheat_UnlockAll";    // true/false
+    static final String K_CHEAT_SPEED   = "PC_Cheat_Speed";        // 0..5 (2=1.0x)
+    static final String K_DATA_READY    = "PC_DataReady";       // true cuando se verificó Crow Country_Data
+    static final String K_MUSICA        = "PC_MusicaLanzador";  // true/false
+    static final String K_SAF_URI       = "PC_SafTreeUri";      // URI del .zip o carpeta importada
+    static final String K_DATA_SOURCE   = "PC_DataSource";      // "", "zip", "dir"
+    static final String K_OBB_ID        = "PC_ObbManifestId";   // ID de manifiesto OBB compilado
 
     private Ajustes() {}
 
@@ -72,12 +82,22 @@ final class Ajustes {
         File dir = c.getFilesDir();
         File tmp = new File(dir, PREFS_FILE + ".tmp");
         File dst = new File(dir, PREFS_FILE);
-        StringBuilder sb = new StringBuilder(256);
+        StringBuilder sb = new StringBuilder(512);
         sb.append(K_TOUCH_MODE).append('=').append(touchMode(c)).append('\n');
         sb.append(K_TARGET_FPS).append('=').append(targetFps(c)).append('\n');
         sb.append(K_ASPECT).append('=').append(aspectMode(c)).append('\n');
         sb.append(K_CRT_FILTER).append('=').append(crtFilter(c)).append('\n');
         sb.append(K_PSX_DITHER).append('=').append(psxDither(c)).append('\n');
+        sb.append(K_UPSCALER).append('=').append(upscaler(c)).append('\n');
+        sb.append(K_RES_SCALE).append('=').append(resScale(c)).append('\n');
+        sb.append(K_SHARPNESS).append('=').append(sharpness(c)).append('\n');
+        sb.append(K_VISUAL_FILTER).append('=').append(visualFilter(c)).append('\n');
+        sb.append(K_CHEAT_GOD).append('=').append(cheatGod(c)).append('\n');
+        sb.append(K_CHEAT_AMMO).append('=').append(cheatAmmo(c)).append('\n');
+        sb.append(K_CHEAT_TIMER).append('=').append(cheatTimer(c)).append('\n');
+        sb.append(K_CHEAT_BRIGHT).append('=').append(cheatBright(c)).append('\n');
+        sb.append(K_CHEAT_UNLOCK).append('=').append(cheatUnlock(c)).append('\n');
+        sb.append(K_CHEAT_SPEED).append('=').append(cheatSpeed(c)).append('\n');
         sb.append(K_DATA_READY).append('=').append(dataReady(c)).append('\n');
         sb.append(K_MUSICA).append('=').append(musicaLanzador(c)).append('\n');
         sb.append(K_DATA_SOURCE).append('=').append(sanitizarLinea(dataSource(c))).append('\n');
@@ -115,6 +135,36 @@ final class Ajustes {
 
     static boolean psxDither(Context c) { return prefs(c).getBoolean(K_PSX_DITHER, true); }
     static void setPsxDither(Context c, boolean v) { prefs(c).edit().putBoolean(K_PSX_DITHER, v).apply(); sincronizarArchivo(c); }
+
+    static int upscaler(Context c) { return prefs(c).getInt(K_UPSCALER, 0); }
+    static void setUpscaler(Context c, int v) { prefs(c).edit().putInt(K_UPSCALER, v).apply(); sincronizarArchivo(c); }
+
+    static int resScale(Context c) { return prefs(c).getInt(K_RES_SCALE, 2); }
+    static void setResScale(Context c, int v) { prefs(c).edit().putInt(K_RES_SCALE, v).apply(); sincronizarArchivo(c); }
+
+    static int sharpness(Context c) { return prefs(c).getInt(K_SHARPNESS, 1); }
+    static void setSharpness(Context c, int v) { prefs(c).edit().putInt(K_SHARPNESS, v).apply(); sincronizarArchivo(c); }
+
+    static int visualFilter(Context c) { return prefs(c).getInt(K_VISUAL_FILTER, 0); }
+    static void setVisualFilter(Context c, int v) { prefs(c).edit().putInt(K_VISUAL_FILTER, v).apply(); sincronizarArchivo(c); }
+
+    static boolean cheatGod(Context c) { return prefs(c).getBoolean(K_CHEAT_GOD, false); }
+    static void setCheatGod(Context c, boolean v) { prefs(c).edit().putBoolean(K_CHEAT_GOD, v).apply(); sincronizarArchivo(c); }
+
+    static boolean cheatAmmo(Context c) { return prefs(c).getBoolean(K_CHEAT_AMMO, false); }
+    static void setCheatAmmo(Context c, boolean v) { prefs(c).edit().putBoolean(K_CHEAT_AMMO, v).apply(); sincronizarArchivo(c); }
+
+    static boolean cheatTimer(Context c) { return prefs(c).getBoolean(K_CHEAT_TIMER, false); }
+    static void setCheatTimer(Context c, boolean v) { prefs(c).edit().putBoolean(K_CHEAT_TIMER, v).apply(); sincronizarArchivo(c); }
+
+    static boolean cheatBright(Context c) { return prefs(c).getBoolean(K_CHEAT_BRIGHT, false); }
+    static void setCheatBright(Context c, boolean v) { prefs(c).edit().putBoolean(K_CHEAT_BRIGHT, v).apply(); sincronizarArchivo(c); }
+
+    static boolean cheatUnlock(Context c) { return prefs(c).getBoolean(K_CHEAT_UNLOCK, false); }
+    static void setCheatUnlock(Context c, boolean v) { prefs(c).edit().putBoolean(K_CHEAT_UNLOCK, v).apply(); sincronizarArchivo(c); }
+
+    static int cheatSpeed(Context c) { return prefs(c).getInt(K_CHEAT_SPEED, 2); }
+    static void setCheatSpeed(Context c, int v) { prefs(c).edit().putInt(K_CHEAT_SPEED, v).apply(); sincronizarArchivo(c); }
 
     static boolean dataReady(Context c) { return prefs(c).getBoolean(K_DATA_READY, false); }
     static void setDataReady(Context c, boolean v) { prefs(c).edit().putBoolean(K_DATA_READY, v).apply(); sincronizarArchivo(c); }

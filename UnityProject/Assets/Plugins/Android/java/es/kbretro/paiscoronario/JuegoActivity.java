@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -14,13 +16,14 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.unity3d.player.UnityPlayer;
 import com.unity3d.player.UnityPlayerActivity;
 
-/** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired
- *  y menú rápido navegable con mando y táctil al pulsar Back. */
+/** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired,
+ *  notificaciones de logros de Steam y menú rápido navegable con mando y táctil al pulsar Back. */
 public class JuegoActivity extends UnityPlayerActivity {
     // Estado del mando físico leído desde Unity (CrowCountryTouchControls.cs) vía JNI.
     // Bits: 0=A, 1=B, 2=X, 3=Y, 4=L1, 5=R1, 6=L2, 7=R2,
@@ -53,15 +56,30 @@ public class JuegoActivity extends UnityPlayerActivity {
     private static final int BIT_DPAD_LEFT = 1 << 14;
     private static final int BIT_DPAD_RIGHT = 1 << 15;
 
+    private static final String[] UPSCALER_NOMBRES = { "Off", "FXAA", "AMD CAS", "AMD FSR 1.0", "FXAA + FSR 1.0" };
+    private static final String[] FILTRO_NOMBRES = {
+        "Original", "PSX Retro", "CRT Trinitron", "VHS 1990",
+        "Cine Survival", "Noir", "Visión Nocturna", "Colores Vivos"
+    };
+    private static final String[] VEL_NOMBRES = { "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x" };
+
     private FrameLayout overlayMenu;
+    private ScrollView scrollMenu;
+    private Button btnResume;
     private Button btnTouch;
     private Button btnAspect;
     private Button btnFps;
-    private Button btnResume;
+    private Button btnUpscaler;
+    private Button btnFiltro;
+    private Button btnVelocidad;
+    private Button btnGod;
+    private Button btnAmmo;
+    private Button btnLogros;
     private Button[] menuBotones;
     private int menuIndice = 0;
     private long ultimoMovStickMs = 0L;
     private boolean menuAbierto = false;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private static void resetPadState() {
         padButtons = 0;
@@ -103,6 +121,13 @@ public class JuegoActivity extends UnityPlayerActivity {
         resetPadState();
         Estilo.pantallaCompleta(this);
         construirMenuRapido();
+        Logros.oyente = id -> runOnUiThread(() -> mostrarLogro(id));
+    }
+
+    @Override
+    protected void onDestroy() {
+        Logros.oyente = null;
+        super.onDestroy();
     }
 
     @Override
@@ -117,6 +142,49 @@ public class JuegoActivity extends UnityPlayerActivity {
         if (hasFocus) {
             Estilo.pantallaCompleta(this);
         }
+    }
+
+    public void abrirLogrosDesdeUnity() {
+        runOnUiThread(() -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
+    }
+
+    private void mostrarLogro(String id) {
+        Logros.Logro l = Logros.buscar(id);
+        String titulo = l != null ? l.titulo : id;
+
+        LinearLayout toast = new LinearLayout(this);
+        toast.setOrientation(LinearLayout.HORIZONTAL);
+        toast.setGravity(Gravity.CENTER_VERTICAL);
+        toast.setBackground(Estilo.panel(this));
+        int p = Estilo.dp(this, 10);
+        toast.setPadding(p + 4, p, p + 6, p);
+
+        TextView icono = Estilo.texto(this, "🏆", 22, Estilo.AMBAR, true);
+        icono.setPadding(0, 0, Estilo.dp(this, 10), 0);
+        toast.addView(icono);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Estilo.texto(this, "Logro desbloqueado", 11, Estilo.CIAN, true));
+        col.addView(Estilo.texto(this, titulo, 14, Estilo.TEXTO, true));
+        toast.addView(col);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = Estilo.dp(this, 16);
+
+        ViewGroup root = (ViewGroup) getWindow().getDecorView();
+        root.addView(toast, lp);
+        toast.setAlpha(0f);
+        toast.setTranslationY(-Estilo.dp(this, 24));
+        toast.animate().alpha(1f).translationY(0f).setDuration(260).start();
+        uiHandler.postDelayed(() -> toast.animate()
+                .alpha(0f)
+                .translationY(-Estilo.dp(this, 24))
+                .setDuration(260)
+                .withEndAction(() -> root.removeView(toast))
+                .start(), 4200);
     }
 
     @Override
@@ -145,13 +213,13 @@ public class JuegoActivity extends UnityPlayerActivity {
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_A) {
-                    if (menuIndice == 1 || menuIndice == 2 || menuIndice == 3) {
+                    if (menuIndice >= 1 && menuIndice <= 8) {
                         ciclarOpcionMenu(menuIndice, -1);
                     }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_RIGHT || kc == KeyEvent.KEYCODE_D) {
-                    if (menuIndice == 1 || menuIndice == 2 || menuIndice == 3) {
+                    if (menuIndice >= 1 && menuIndice <= 8) {
                         ciclarOpcionMenu(menuIndice, 1);
                     }
                     return true;
@@ -169,7 +237,6 @@ public class JuegoActivity extends UnityPlayerActivity {
                     return true;
                 }
             }
-            // No reenviar ninguna tecla a Unity mientras el menú rápido está abierto.
             return true;
         }
 
@@ -298,9 +365,13 @@ public class JuegoActivity extends UnityPlayerActivity {
             }
             b.setBackground(bg);
             b.setForeground(null);
-            b.animate().scaleX(sel ? 1.04f : 1f).scaleY(sel ? 1.04f : 1f).setDuration(90).start();
+            b.animate().scaleX(sel ? 1.03f : 1f).scaleY(sel ? 1.03f : 1f).setDuration(90).start();
             if (sel) {
                 b.requestFocus();
+                if (scrollMenu != null) {
+                    final View fv = b;
+                    scrollMenu.post(() -> scrollMenu.smoothScrollTo(0, Math.max(0, fv.getTop() - Estilo.dp(this, 24))));
+                }
             }
         }
     }
@@ -316,6 +387,23 @@ public class JuegoActivity extends UnityPlayerActivity {
 
         int fps = Ajustes.targetFps(this);
         if (btnFps != null) btnFps.setText("FPS objetivo: " + fps + " Hz");
+
+        int up = Math.max(0, Math.min(UPSCALER_NOMBRES.length - 1, Ajustes.upscaler(this)));
+        if (btnUpscaler != null) btnUpscaler.setText("FSR / FXAA: " + UPSCALER_NOMBRES[up]);
+
+        int flt = Math.max(0, Math.min(FILTRO_NOMBRES.length - 1, Ajustes.visualFilter(this)));
+        if (btnFiltro != null) btnFiltro.setText("Filtro visual: " + FILTRO_NOMBRES[flt]);
+
+        int spd = Math.max(0, Math.min(VEL_NOMBRES.length - 1, Ajustes.cheatSpeed(this)));
+        if (btnVelocidad != null) btnVelocidad.setText("Velocidad: " + VEL_NOMBRES[spd]);
+
+        if (btnGod != null) btnGod.setText("Modo Dios: " + (Ajustes.cheatGod(this) ? "Sí" : "No"));
+        if (btnAmmo != null) btnAmmo.setText("Munición inf.: " + (Ajustes.cheatAmmo(this) ? "Sí" : "No"));
+
+        if (btnLogros != null) {
+            int n = Logros.desbloqueados(this).size();
+            btnLogros.setText("🏆 Logros de Steam (" + n + " / " + Logros.TODOS.length + ")");
+        }
     }
 
     void notificarUnity() {
@@ -334,10 +422,10 @@ public class JuegoActivity extends UnityPlayerActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Estilo.panel(this));
-        int p = Estilo.dp(this, 20);
+        int p = Estilo.dp(this, 16);
         card.setPadding(p, p, p, p);
 
-        TextView titulo = Estilo.texto(this, "MENÚ RÁPIDO · CROW COUNTRY", 18, Estilo.AMBAR, true);
+        TextView titulo = Estilo.texto(this, "MENÚ RÁPIDO · CROW COUNTRY", 17, Estilo.AMBAR, true);
         titulo.setGravity(Gravity.CENTER);
         card.addView(titulo);
 
@@ -345,29 +433,48 @@ public class JuegoActivity extends UnityPlayerActivity {
         sep.setBackgroundColor(Color.argb(90, 240, 168, 64));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Estilo.dp(this, 1));
-        sp.topMargin = Estilo.dp(this, 8);
-        sp.bottomMargin = Estilo.dp(this, 12);
+        sp.topMargin = Estilo.dp(this, 6);
+        sp.bottomMargin = Estilo.dp(this, 8);
         card.addView(sep, sp);
+
+        scrollMenu = new ScrollView(this);
+        scrollMenu.setFocusable(false);
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        lista.setPadding(Estilo.dp(this, 4), 0, Estilo.dp(this, 4), Estilo.dp(this, 4));
+        scrollMenu.addView(lista);
+        card.addView(scrollMenu, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         btnResume = Estilo.boton(this, "Reanudar partida", true);
         btnTouch = Estilo.boton(this, "Controles táctiles: Auto", false);
         btnAspect = Estilo.boton(this, "Aspecto: Nativa", false);
         btnFps = Estilo.boton(this, "FPS objetivo: 60 Hz", false);
+        btnUpscaler = Estilo.boton(this, "FSR / FXAA: Off", false);
+        btnFiltro = Estilo.boton(this, "Filtro visual: Original", false);
+        btnVelocidad = Estilo.boton(this, "Velocidad: 1x", false);
+        btnGod = Estilo.boton(this, "Modo Dios: No", false);
+        btnAmmo = Estilo.boton(this, "Munición inf.: No", false);
+        btnLogros = Estilo.boton(this, "🏆 Logros de Steam", false);
         Button btnLauncher = Estilo.boton(this, "Volver al Launcher", false);
         Button btnSalir = Estilo.boton(this, "Salir del juego", false);
 
-        menuBotones = new Button[] { btnResume, btnTouch, btnAspect, btnFps, btnLauncher, btnSalir };
+        menuBotones = new Button[] {
+            btnResume, btnTouch, btnAspect, btnFps,
+            btnUpscaler, btnFiltro, btnVelocidad, btnGod, btnAmmo,
+            btnLogros, btnLauncher, btnSalir
+        };
         for (int i = 0; i < menuBotones.length; i++) {
             Button b = menuBotones[i];
             b.setFocusable(true);
             b.setFocusableInTouchMode(true);
             b.setOnFocusChangeListener(null);
             b.setOnClickListener(new AccionClick(this, i));
-            card.addView(b, lpBtn());
+            lista.addView(b, lpBtn());
         }
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                Estilo.dp(this, 360), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                Estilo.dp(this, 390), Estilo.dp(this, 380), Gravity.CENTER);
         overlayMenu.addView(card, clp);
         addContentView(overlayMenu, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -378,7 +485,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     private LinearLayout.LayoutParams lpBtn() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Estilo.dp(this, 8);
+        lp.topMargin = Estilo.dp(this, 6);
         return lp;
     }
 
@@ -386,36 +493,47 @@ public class JuegoActivity extends UnityPlayerActivity {
         if (id == 1) {
             int next = (Ajustes.touchMode(this) + dir + 3) % 3;
             Ajustes.setTouchMode(this, next);
-            actualizarEtiquetas();
-            notificarUnity();
         } else if (id == 2) {
             int next = (Ajustes.aspectMode(this) + dir + 3) % 3;
             Ajustes.setAspectMode(this, next);
-            actualizarEtiquetas();
-            notificarUnity();
         } else if (id == 3) {
             int[] vals = { 30, 60, 120 };
             int cur = Ajustes.targetFps(this);
             int idx = cur == 30 ? 0 : (cur == 120 ? 2 : 1);
             int next = vals[(idx + dir + vals.length) % vals.length];
             Ajustes.setTargetFps(this, next);
-            actualizarEtiquetas();
-            notificarUnity();
+        } else if (id == 4) {
+            int next = (Ajustes.upscaler(this) + dir + UPSCALER_NOMBRES.length) % UPSCALER_NOMBRES.length;
+            Ajustes.setUpscaler(this, next);
+        } else if (id == 5) {
+            int next = (Ajustes.visualFilter(this) + dir + FILTRO_NOMBRES.length) % FILTRO_NOMBRES.length;
+            Ajustes.setVisualFilter(this, next);
+        } else if (id == 6) {
+            int next = (Ajustes.cheatSpeed(this) + dir + VEL_NOMBRES.length) % VEL_NOMBRES.length;
+            Ajustes.setCheatSpeed(this, next);
+        } else if (id == 7) {
+            Ajustes.setCheatGod(this, !Ajustes.cheatGod(this));
+        } else if (id == 8) {
+            Ajustes.setCheatAmmo(this, !Ajustes.cheatAmmo(this));
         }
+        actualizarEtiquetas();
+        notificarUnity();
     }
 
     void ejecutarAccion(int id) {
         menuIndice = id;
         if (id == 0) {
             cerrarMenu();
-        } else if (id == 1 || id == 2 || id == 3) {
+        } else if (id >= 1 && id <= 8) {
             ciclarOpcionMenu(id, 1);
-        } else if (id == 4) {
+        } else if (id == 9) {
+            Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this));
+        } else if (id == 10) {
             Intent i = new Intent(this, LanzadorActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(i);
             finish();
-        } else if (id == 5) {
+        } else if (id == 11) {
             finishAffinity();
             System.exit(0);
         }
