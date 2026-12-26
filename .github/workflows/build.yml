@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: unity-android-build
@@ -16,6 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Free runner disk space for Unity + Docker
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -28,6 +33,7 @@ jobs:
             echo "CROW_COUNTRY_ZIP_URL not set; building UnityProject (Boot only)."
             echo "PROJECT_PATH=UnityProject" >> "$GITHUB_ENV"
             echo "IS_FULL_BUILD=false" >> "$GITHUB_ENV"
+            echo "PAIS_CORONARIO_GENERIC=0" >> "$GITHUB_ENV"
             exit 0
           fi
 
@@ -84,21 +90,22 @@ jobs:
           kill $AR_PID 2>/dev/null || true
           wait $AR_PID 2>/dev/null || true
           trap - EXIT
-          rm -rf "$RUNNER_TEMP/game_data" "$RUNNER_TEMP/assetripper"
+          rm -rf "$RUNNER_TEMP/assetripper"
 
           test -d "$GITHUB_WORKSPACE/_build_proj/ExportedProject/Assets/Scenes" || { echo "::error::AssetRipper export missing Scenes"; exit 1; }
           python3 scripts/apply_patches.py "$GITHUB_WORKSPACE/_build_proj/ExportedProject"
 
           echo "PROJECT_PATH=_build_proj/ExportedProject" >> "$GITHUB_ENV"
           echo "IS_FULL_BUILD=true" >> "$GITHUB_ENV"
+          echo "PAIS_CORONARIO_GENERIC=1" >> "$GITHUB_ENV"
 
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
-          key: Library-Android-v3-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
+          key: Library-Android-v4-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
           restore-keys: |
-            Library-Android-v3-${{ env.IS_FULL_BUILD }}-
+            Library-Android-v4-${{ env.IS_FULL_BUILD }}-
 
       - name: Enable 12GB swap to prevent Unity/IL2CPP OOM (exit 137)
         run: |
@@ -107,7 +114,7 @@ jobs:
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
           free -h
-          df -h /mnt
+          df -h / /mnt
 
       - name: Build Android APK with GameCI
         uses: game-ci/unity-builder@v4
@@ -115,6 +122,7 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          PAIS_CORONARIO_GENERIC: ${{ env.PAIS_CORONARIO_GENERIC }}
         with:
           unityVersion: 2022.3.49f1
           targetPlatform: Android
@@ -127,6 +135,20 @@ jobs:
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
           customParameters: -job-worker-count 2
+
+      - name: Strip copyrighted assets into OBB molde (Playbook 05)
+        if: env.IS_FULL_BUILD == 'true'
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" build "${{ env.PROJECT_PATH }}/Library" || true
+          ls -lh build/Android
+          APK=$(ls build/Android/*.apk | head -n 1)
+          OBB=$(ls build/Android/*.obb | head -n 1)
+          pip3 install --quiet --break-system-packages UnityPy numpy
+          python3 scripts/make_generic.py "$APK" "$OBB" "$RUNNER_TEMP/generic.apk" "$RUNNER_TEMP/game_data/Crow Country_Data"
+          rm -f "$OBB"
+          mv -f "$RUNNER_TEMP/generic.apk" "$APK"
+          rm -rf "$RUNNER_TEMP/game_data"
 
       - name: Sign APK with persistent keystore (Playbook 06)
         env:
@@ -164,21 +186,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$FINAL_APK"
           ls -lh "build/Android"
 
-      - name: Upload full APK to private Draft Release (Playbook 06)
-        if: env.IS_FULL_BUILD == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="v1.0.${{ github.run_number }}"
-          FINAL_APK="build/Android/Crow Country ${TAG}.apk"
-          gh release create "$TAG" "$FINAL_APK" \
-            --draft \
-            --title "Crow Country ${TAG}" \
-            --notes "Compilación Android completa (63 escenas, ARM64 IL2CPP GLES3, firma persistente)."
-
-      - name: Upload APK artifact (Boot-only builds)
-        if: env.IS_FULL_BUILD != 'true'
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Crow Country v1.0.${{ github.run_number }}

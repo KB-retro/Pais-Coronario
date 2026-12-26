@@ -59,11 +59,17 @@ public static class BuildAndroid
         PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
 
+        bool generic = Environment.GetEnvironmentVariable("PAIS_CORONARIO_GENERIC") == "1";
         EditorUserBuildSettings.buildAppBundle = false;
         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
+        PlayerSettings.Android.useAPKExpansionFiles = generic;
 
         UnityAndroidPortingKit.TierSettingsSync.CopyStandaloneTiersToAndroid();
         EnsureAlwaysIncludedShaders();
+        if (generic)
+        {
+            SetGenericTexturesUncompressed();
+        }
         ConfigureAndroidIcons();
 
         string[] scenes = EditorBuildSettings.scenes
@@ -218,6 +224,44 @@ public static class BuildAndroid
             AssetDatabase.SaveAssets();
             Debug.Log($"[CrowCountry] Added {added} shaders to AlwaysIncludedShaders.");
         }
+    }
+
+    private static void SetGenericTexturesUncompressed()
+    {
+        string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets" });
+        int changed = 0;
+        AssetDatabase.StartAssetEditing();
+        try
+        {
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (string.IsNullOrEmpty(path) || path.StartsWith("Assets/AppIcon/", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (ti == null) continue;
+                var ps = ti.GetPlatformTextureSettings("Android");
+                if (ps.overridden && ps.format == TextureImporterFormat.RGBA32
+                    && ps.textureCompression == TextureImporterCompression.Uncompressed
+                    && ti.npotScale == TextureImporterNPOTScale.None)
+                {
+                    continue;
+                }
+                ps.overridden = true;
+                ps.format = TextureImporterFormat.RGBA32;
+                ps.maxTextureSize = 8192;
+                ps.textureCompression = TextureImporterCompression.Uncompressed;
+                ti.SetPlatformTextureSettings(ps);
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.SaveAndReimport();
+                changed++;
+            }
+        }
+        finally
+        {
+            AssetDatabase.StopAssetEditing();
+        }
+        Debug.Log($"[CrowCountry] Configured {changed} textures as RGBA32 Uncompressed for OBB stripping.");
     }
 
     private static string GetArg(string name)
