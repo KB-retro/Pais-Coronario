@@ -12,6 +12,7 @@ Shader "ProBuilder/Standard Vertex Color" {
 		CGPROGRAM
 		#pragma target 3.0
 		#pragma surface surf Standard fullforwardshadows
+		#pragma skip_variants FOG_EXP FOG_EXP2 DYNAMICLIGHTMAP_ON DIRLIGHTMAP_COMBINED
 		#include "UnityCG.cginc"
 
 		sampler2D _MainTex;

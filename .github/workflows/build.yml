@@ -100,6 +100,15 @@ jobs:
           restore-keys: |
             Library-Android-v3-${{ env.IS_FULL_BUILD }}-
 
+      - name: Enable 12GB swap to prevent Unity/IL2CPP OOM (exit 137)
+        run: |
+          sudo fallocate -l 12G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=12288 status=none
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h /mnt
+
       - name: Build Android APK with GameCI
         uses: game-ci/unity-builder@v4
         env:
@@ -117,6 +126,7 @@ jobs:
           androidVersionCode: ${{ github.run_number }}
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
+          customParameters: -job-worker-count 2
 
       - name: Sign APK with persistent keystore (Playbook 06)
         env:
