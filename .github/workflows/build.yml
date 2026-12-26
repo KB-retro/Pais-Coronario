@@ -95,6 +95,21 @@ jobs:
           test -d "$GITHUB_WORKSPACE/_build_proj/ExportedProject/Assets/Scenes" || { echo "::error::AssetRipper export missing Scenes"; exit 1; }
           python3 scripts/apply_patches.py "$GITHUB_WORKSPACE/_build_proj/ExportedProject"
 
+          if [ -f "$GITHUB_WORKSPACE/_build_proj/ExportedProject/Assets/Plugins/Rewired_Core.dll" ]; then
+            echo "Fixing Rewired_Core.dll VTable conflicts for IL2CPP..."
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
+              -v "$GITHUB_WORKSPACE/_build_proj/ExportedProject/Assets/Plugins:/plugins" \
+              unityci/editor:ubuntu-2022.3.49f1-android-3 bash -c '
+                MCS=/opt/unity/Editor/Data/MonoBleedingEdge/bin/mcs
+                MONO=/opt/unity/Editor/Data/MonoBleedingEdge/bin/mono
+                CECIL=/opt/unity/Editor/Data/MonoBleedingEdge/lib/mono/net_4_x-linux/Mono.Cecil.dll
+                "$MCS" -r:"$CECIL" -out:/tmp/fix_rewired.exe /scripts/fix_rewired_dll.cs
+                cp /plugins/Rewired_Core.dll /tmp/Rewired_Core.dll.orig
+                MONO_PATH=/opt/unity/Editor/Data/MonoBleedingEdge/lib/mono/net_4_x-linux "$MONO" /tmp/fix_rewired.exe /tmp/Rewired_Core.dll.orig /plugins/Rewired_Core.dll
+              '
+          fi
+
           echo "PROJECT_PATH=_build_proj/ExportedProject" >> "$GITHUB_ENV"
           echo "IS_FULL_BUILD=true" >> "$GITHUB_ENV"
           echo "PAIS_CORONARIO_GENERIC=1" >> "$GITHUB_ENV"
@@ -104,9 +119,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.PROJECT_PATH }}/Library
-          key: Library-Android-v5-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
+          key: Library-Android-v6-${{ env.IS_FULL_BUILD }}-${{ hashFiles('scripts/**', 'patches/**', 'shaders/**', 'unity-kit/**', 'launcher/**', 'UnityProject/Packages/**') }}
           restore-keys: |
-            Library-Android-v5-${{ env.IS_FULL_BUILD }}-
+            Library-Android-v6-${{ env.IS_FULL_BUILD }}-
 
       - name: Enable 20GB swap to prevent Unity/IL2CPP OOM (exit 137)
         run: |
@@ -136,7 +151,7 @@ jobs:
           versioning: None
           allowDirtyBuild: true
           androidTargetSdkVersion: AndroidApiLevel34
-          customParameters: -logFile /github/workspace/unity.log
+          customParameters: -job-worker-count 1 -stackTraceLogType None -logFile /github/workspace/unity.log
 
       - name: Inspect unity.log and Library state
         if: always() && env.IS_FULL_BUILD == 'true' && steps.cache-lib.outputs.cache-hit != 'true'
@@ -177,6 +192,7 @@ jobs:
           androidVersionCode: ${{ github.run_number }}
           androidExportType: androidPackage
           androidTargetSdkVersion: AndroidApiLevel34
+          customParameters: -job-worker-count 1 -stackTraceLogType None
 
       - name: Strip copyrighted assets into OBB molde (Playbook 05)
         if: env.IS_FULL_BUILD == 'true'

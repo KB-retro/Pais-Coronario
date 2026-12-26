@@ -67,7 +67,7 @@ def main():
 
     # 3. Editor build & post-processor scripts
     editor_dir = os.path.join(assets, "Editor")
-    for fname in ("TierSettingsSync.cs", "GradleManifestPostProcessor.cs", "BuildAndroid.cs"):
+    for fname in ("TierSettingsSync.cs", "GradleManifestPostProcessor.cs", "BuildAndroid.cs", "ShaderStripper.cs"):
         src = os.path.join(REPO_ROOT, "unity-kit", fname)
         if os.path.exists(src):
             copy_if_changed(src, os.path.join(editor_dir, fname))
@@ -317,6 +317,51 @@ def main():
             shutil.rmtree(p)
         elif os.path.isfile(p):
             os.remove(p)
+
+    # 7. Null out direct .unity scene GUID references in Assets/MonoBehaviour/*.asset
+    # (prevents AssetImportWorker ReadObjectThreaded loop and 20GB+ OOM)
+    import glob as _glob
+    scene_guids = set()
+    for m in _glob.glob(os.path.join(assets, "Scenes", "**", "*.unity.meta"), recursive=True):
+        with open(m, "r", encoding="utf-8", errors="ignore") as f:
+            gm = re.search(r"guid:\s*([0-9a-f]{32})", f.read())
+        if gm:
+            scene_guids.add(gm.group(1))
+    if scene_guids:
+        ref_pat = re.compile(r"\{fileID:\s*-?\d+,\s*guid:\s*([0-9a-f]{32}),\s*type:\s*\d+\}")
+        fixed_mb = 0
+        for a in _glob.glob(os.path.join(assets, "MonoBehaviour", "*.asset")):
+            with open(a, "r", encoding="utf-8", errors="ignore") as f:
+                atxt = f.read()
+            new_atxt = ref_pat.sub(lambda m: "{fileID: 0}" if m.group(1) in scene_guids else m.group(0), atxt)
+            if new_atxt != atxt:
+                with open(a, "w", encoding="utf-8") as f:
+                    f.write(new_atxt)
+                fixed_mb += 1
+        if fixed_mb:
+            print(f"Cleared direct .unity scene GUID refs in {fixed_mb} MonoBehaviour assets.")
+
+    # 8. Enable built-in Lightmap and Exp/Exp2 Fog shader stripping in GraphicsSettings.asset
+    gs_path = os.path.join(proj, "ProjectSettings", "GraphicsSettings.asset")
+    if os.path.isfile(gs_path):
+        with open(gs_path, "r", encoding="utf-8", errors="ignore") as f:
+            gs = f.read()
+        for k, v in (
+            ("m_LightmapStripping", "1"),
+            ("m_FogStripping", "1"),
+            ("m_LightmapKeepPlain", "0"),
+            ("m_LightmapKeepDirCombined", "0"),
+            ("m_LightmapKeepDynamicPlain", "0"),
+            ("m_LightmapKeepDynamicDirCombined", "0"),
+            ("m_LightmapKeepShadowMask", "0"),
+            ("m_LightmapKeepSubtractive", "0"),
+            ("m_FogKeepLinear", "1"),
+            ("m_FogKeepExp", "0"),
+            ("m_FogKeepExp2", "0"),
+        ):
+            gs = re.sub(rf"(\b{k}:\s*)\d+", rf"\g<1>{v}", gs)
+        with open(gs_path, "w", encoding="utf-8") as f:
+            f.write(gs)
 
     print("Patches applied idempotently to", proj)
 

@@ -302,7 +302,9 @@ class Gen:
         for o in env.objects:
             if o.type.name == typename and o.assets_file is not None:
                 lg = o.assets_file.name
-                if lg in self.molde:
+                if lg not in self.molde:
+                    lg = self.by_base.get(os.path.basename(lg))
+                if lg and lg in self.molde:
                     yield lg, o
 
     def textures(self, stex, stex_lower):
@@ -346,6 +348,9 @@ class Gen:
                 continue
             if s["mips"] != mips:
                 self.port_items.append("textura %s (mipmaps %d/%d)" % (t.m_Name, s["mips"], mips))
+                continue
+            if s["fmt"] not in BPP and s["fmt"] not in ("DXT1", "DXT5"):
+                self.port_items.append("textura %s (%s/%s)" % (t.m_Name, s["fmt"], fmt))
                 continue
             lv_s, _ = levels(s["fmt"], s["w"], s["h"], s["mips"])
             dxt = s["fmt"] in ("DXT1", "DXT5")
