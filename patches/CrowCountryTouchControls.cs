@@ -33,6 +33,7 @@ namespace PaisCoronario.AndroidPort
         private static readonly Dictionary<string, int> _axisIndex = BuildIndex(AxisNames);
 
         public static bool AnyButtonDown { get; private set; }
+        public static bool PreferAndroidPad { get; set; }
 
         private static Dictionary<string, int> BuildIndex(string[] names)
         {
@@ -63,32 +64,34 @@ namespace PaisCoronario.AndroidPort
 
         public static bool GetButton(string actionName, bool rewiredValue)
         {
-            if (rewiredValue) return true;
             if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
             {
-                return _currButtons[idx];
+                if (PreferAndroidPad) return _currButtons[idx];
+                return rewiredValue || _currButtons[idx];
             }
-            return false;
+            return rewiredValue;
         }
 
         public static bool GetButtonDown(string actionName, bool rewiredValue)
         {
-            if (rewiredValue) return true;
             if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
             {
-                return _currButtons[idx] && !_prevButtons[idx];
+                bool local = _currButtons[idx] && !_prevButtons[idx];
+                if (PreferAndroidPad) return local;
+                return rewiredValue || local;
             }
-            return false;
+            return rewiredValue;
         }
 
         public static bool GetButtonUp(string actionName, bool rewiredValue)
         {
-            if (rewiredValue) return true;
             if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
             {
-                return !_currButtons[idx] && _prevButtons[idx];
+                bool local = !_currButtons[idx] && _prevButtons[idx];
+                if (PreferAndroidPad) return local;
+                return rewiredValue || local;
             }
-            return false;
+            return rewiredValue;
         }
 
         public static float GetAxis(string actionName, float rewiredValue)
@@ -96,6 +99,7 @@ namespace PaisCoronario.AndroidPort
             if (!string.IsNullOrEmpty(actionName) && _axisIndex.TryGetValue(actionName, out int idx))
             {
                 float local = _currAxes[idx];
+                if (PreferAndroidPad) return local;
                 if (Mathf.Abs(local) >= Mathf.Abs(rewiredValue)) return local;
             }
             return rewiredValue;
@@ -467,12 +471,14 @@ namespace PaisCoronario.AndroidPort
         private void SampleCombinedInput()
         {
             int pButtons = 0;
+            bool pPadActivo = false;
             float pLX = 0f, pLY = 0f, pRX = 0f, pRY = 0f, pHX = 0f, pHY = 0f, pL2 = 0f, pR2 = 0f;
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_juegoActivityClass != null)
             {
                 try
                 {
+                    pPadActivo = _juegoActivityClass.GetStatic<bool>("padActivo");
                     pButtons = _juegoActivityClass.GetStatic<int>("padButtons");
                     pLX = _juegoActivityClass.GetStatic<float>("padLX");
                     pLY = _juegoActivityClass.GetStatic<float>("padLY");
@@ -486,17 +492,21 @@ namespace PaisCoronario.AndroidPort
                 catch (Exception) { }
             }
 #endif
-            // Secondary Unity joystick fallback (0=A, 1=B, 2=X, 3=Y, 4=L1, 5=R1, 6=SELECT, 7=START, 8=L3, 9=R3)
-            bool jA = Input.GetKey(KeyCode.JoystickButton0);
-            bool jB = Input.GetKey(KeyCode.JoystickButton1);
-            bool jX = Input.GetKey(KeyCode.JoystickButton2);
-            bool jY = Input.GetKey(KeyCode.JoystickButton3);
-            bool jL1 = Input.GetKey(KeyCode.JoystickButton4);
-            bool jR1 = Input.GetKey(KeyCode.JoystickButton5);
-            bool jSelect = Input.GetKey(KeyCode.JoystickButton6);
-            bool jStart = Input.GetKey(KeyCode.JoystickButton7);
-            bool jL3 = Input.GetKey(KeyCode.JoystickButton8);
-            bool jR3 = Input.GetKey(KeyCode.JoystickButton9);
+            AndroidInputBridge.PreferAndroidPad = pPadActivo;
+
+            // Only use Unity's positional JoystickButton fallback when no Android KeyEvent pad is active.
+            // Mixing positional JoystickButton0..3 with Android KEYCODE_BUTTON_A/B/X/Y causes double-fire
+            // (Confirm+Cancel simultaneously) on Nintendo-layout handhelds like Anbernic RG477M / Odin 2.
+            bool jA = !pPadActivo && Input.GetKey(KeyCode.JoystickButton0);
+            bool jB = !pPadActivo && Input.GetKey(KeyCode.JoystickButton1);
+            bool jX = !pPadActivo && Input.GetKey(KeyCode.JoystickButton2);
+            bool jY = !pPadActivo && Input.GetKey(KeyCode.JoystickButton3);
+            bool jL1 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton4);
+            bool jR1 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton5);
+            bool jSelect = !pPadActivo && Input.GetKey(KeyCode.JoystickButton6);
+            bool jStart = !pPadActivo && Input.GetKey(KeyCode.JoystickButton7);
+            bool jL3 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton8);
+            bool jR3 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton9);
 
             float lx = ApplyDeadzone(pLX);
             float ly = ApplyDeadzone(-pLY);
@@ -520,11 +530,21 @@ namespace PaisCoronario.AndroidPort
             if (Mathf.Approximately(dx, 0f)) dx = lx;
             if (Mathf.Approximately(dy, 0f)) dy = ly;
 
+            bool bA = (pButtons & BIT_A) != 0 || jA;
+            bool bB = (pButtons & BIT_B) != 0 || jB;
+            bool bX = (pButtons & BIT_X) != 0 || jX;
+            bool bY = (pButtons & BIT_Y) != 0 || jY;
             bool bL1 = (pButtons & BIT_L1) != 0 || jL1;
             bool bR1 = (pButtons & BIT_R1) != 0 || jR1;
             bool bL2 = (pButtons & BIT_L2) != 0 || pL2 > 0.35f;
             bool bR2 = (pButtons & BIT_R2) != 0 || pR2 > 0.35f;
-            bool bX = (pButtons & BIT_X) != 0 || jX;
+
+            // Respect device button letters matching Crow Country's official icon sheets:
+            // Xbox (2) / PS (0): Down=A/×, Right=B/○, Left=X/□, Up=Y/△
+            // Nintendo (4):      Down=A,   Right=B,   Left=Y,   Up=X
+            bool isNintendoLayout = (AndroidPortBootstrap.GetTargetControlMode() == 4);
+            bool upBtn = isNintendoLayout ? bX : bY;
+            bool leftBtn = isNintendoLayout ? bY : bX;
 
             _frameAxes[0] = lx;
             _frameAxes[1] = ly;
@@ -533,10 +553,10 @@ namespace PaisCoronario.AndroidPort
             _frameAxes[4] = dx;
             _frameAxes[5] = dy;
 
-            _frameButtons[0] = (pButtons & BIT_Y) != 0 || jY || IsTouchActionHeld(0);          // Up Button
-            _frameButtons[1] = (pButtons & BIT_A) != 0 || jA || IsTouchActionHeld(2);          // Down Button
-            _frameButtons[2] = bX || IsTouchActionHeld(3);                                     // Left Button
-            _frameButtons[3] = (pButtons & BIT_B) != 0 || jB || IsTouchActionHeld(4);          // Right Button
+            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                  // Up Button
+            _frameButtons[1] = bA || IsTouchActionHeld(2);                                     // Down Button (Confirm)
+            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                // Left Button (Reload/Action)
+            _frameButtons[3] = bB || IsTouchActionHeld(4);                                     // Right Button (Cancel)
             _frameButtons[4] = (pButtons & BIT_START) != 0 || jStart || IsTouchActionHeld(5);  // Start Button
             _frameButtons[5] = (pButtons & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);// Middle Button
             _frameButtons[6] = bR1 || IsTouchActionHeld(7);                                    // R Button
@@ -547,7 +567,7 @@ namespace PaisCoronario.AndroidPort
             _frameButtons[11] = (pButtons & BIT_R3) != 0 || jR3;                               // R3
             _frameButtons[12] = bR1 || bR2 || IsTouchActionHeld(20);                           // Combat Shoot
             _frameButtons[13] = bL1 || bL2 || IsTouchActionHeld(21);                           // Combat Raise
-            _frameButtons[14] = bX || IsTouchActionHeld(22);                                   // Combat Reload
+            _frameButtons[14] = leftBtn || IsTouchActionHeld(22);                              // Combat Reload
         }
 
         private void OnInputSourceUpdate()

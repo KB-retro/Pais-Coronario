@@ -72,6 +72,7 @@ namespace PaisCoronario.AndroidPort
                 _nextShaderCheck = 0f;
                 AttachPostFXToCameras();
                 ApplyNativeFilterSettings();
+                ApplyResponsiveAspect();
                 RebindUnsupportedShaders();
             }
             if (Time.realtimeSinceStartup >= _nextControlModeCheck)
@@ -85,6 +86,32 @@ namespace PaisCoronario.AndroidPort
         private static PropertyInfo _pmGlobalVarsProp;
         private static MethodInfo _pmFindFsmIntMethod;
         private static FieldInfo _kocIsKeyboardField;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private static AndroidJavaClass _juegoActivityCls;
+#endif
+
+        /// <summary>Returns Crow Country Control Mode matching the device/user setting:
+        /// 0 = PlayStation, 2 = Xbox, 4 = Nintendo (RG477M / Switch / Odin 2 NS).</summary>
+        public static int GetTargetControlMode()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            int pref = ReadLauncherInt("PC_PadLayout", 0);
+            if (pref == 1) return 2; // Xbox
+            if (pref == 2) return 4; // Nintendo
+            if (pref == 3) return 0; // PlayStation
+            try
+            {
+                if (_juegoActivityCls == null)
+                {
+                    _juegoActivityCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+                }
+                int autoMode = _juegoActivityCls.GetStatic<int>("padLayoutAuto");
+                if (autoMode == 0 || autoMode == 2 || autoMode == 4) return autoMode;
+            }
+            catch (Exception) { }
+#endif
+            return 2; // Default Xbox ABXY
+        }
 
         private static void EnforceControllerMode()
         {
@@ -141,9 +168,10 @@ namespace PaisCoronario.AndroidPort
                             if (valProp != null && valProp.CanRead && valProp.CanWrite)
                             {
                                 int cur = Convert.ToInt32(valProp.GetValue(fsmInt, null));
-                                if (cur == 3)
+                                int target = GetTargetControlMode();
+                                if (cur != target)
                                 {
-                                    valProp.SetValue(fsmInt, 0, null);
+                                    valProp.SetValue(fsmInt, target, null);
                                 }
                             }
                         }
@@ -379,6 +407,9 @@ namespace PaisCoronario.AndroidPort
 
         private static Camera _letterboxClearCam;
         public static Rect CurrentViewport { get; private set; } = new Rect(0f, 0f, 1f, 1f);
+        private const float DesignAspect = 16f / 9f;
+        private static readonly Dictionary<int, float> _origFov = new Dictionary<int, float>();
+        private static readonly Dictionary<int, float> _origOrtho = new Dictionary<int, float>();
 
         public static void ApplyResponsiveAspect()
         {
@@ -430,7 +461,7 @@ namespace PaisCoronario.AndroidPort
                 }
             }
 
-            // 2. Sync active cameras to real aspect ratio + pillarbox/letterbox viewport rect
+            // 2. Sync active cameras to real aspect ratio + Vert+ FOV (prevents 4:3 side cropping) + viewport rect
             var cams = FindObjectsOfType<Camera>(true);
             for (int i = 0; i < cams.Length; i++)
             {
@@ -441,6 +472,37 @@ namespace PaisCoronario.AndroidPort
                 bool usePostFxViewport = hasCamFx || c.GetComponent<PaisCoronarioPostFX>() != null;
                 c.aspect = targetAspect;
                 c.rect = usePostFxViewport ? new Rect(0f, 0f, 1f, 1f) : viewport;
+
+                int cid = c.GetInstanceID();
+                if (c.orthographic)
+                {
+                    if (!_origOrtho.TryGetValue(cid, out float origOrtho))
+                    {
+                        origOrtho = c.orthographicSize;
+                        _origOrtho[cid] = origOrtho;
+                    }
+                    c.orthographicSize = (targetAspect < DesignAspect - 0.01f)
+                        ? origOrtho * (DesignAspect / targetAspect)
+                        : origOrtho;
+                }
+                else
+                {
+                    if (!_origFov.TryGetValue(cid, out float origFov))
+                    {
+                        origFov = c.fieldOfView;
+                        _origFov[cid] = origFov;
+                    }
+                    if (targetAspect < DesignAspect - 0.01f)
+                    {
+                        float halfRad = origFov * 0.5f * Mathf.Deg2Rad;
+                        float halfHFov = Mathf.Atan(Mathf.Tan(halfRad) * DesignAspect);
+                        c.fieldOfView = 2f * Mathf.Atan(Mathf.Tan(halfHFov) / targetAspect) * Mathf.Rad2Deg;
+                    }
+                    else
+                    {
+                        c.fieldOfView = origFov;
+                    }
+                }
             }
         }
 

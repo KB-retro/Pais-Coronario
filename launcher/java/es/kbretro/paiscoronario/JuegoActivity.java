@@ -36,6 +36,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     public static volatile float padL2 = 0f;
     public static volatile float padR2 = 0f;
     public static volatile boolean padActivo = false;
+    public static volatile int padLayoutAuto = 2; // 0=PS, 2=Xbox, 4=Nintendo (CrowCountry Control Mode)
 
     private static final int BIT_A = 1 << 0;
     private static final int BIT_B = 1 << 1;
@@ -55,6 +56,52 @@ public class JuegoActivity extends UnityPlayerActivity {
     private static final int BIT_DPAD_RIGHT = 1 << 15;
 
     private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos" };
+
+    static int detectarControlModeDispositivo() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            if (android.os.Build.MANUFACTURER != null) sb.append(android.os.Build.MANUFACTURER).append(' ');
+            if (android.os.Build.MODEL != null) sb.append(android.os.Build.MODEL).append(' ');
+            if (android.os.Build.DEVICE != null) sb.append(android.os.Build.DEVICE).append(' ');
+            if (android.os.Build.PRODUCT != null) sb.append(android.os.Build.PRODUCT).append(' ');
+        } catch (Throwable ignored) {}
+        StringBuilder padNames = new StringBuilder();
+        try {
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d == null || d.isVirtual()) continue;
+                int src = d.getSources();
+                if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                        || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+                    if (d.getName() != null) padNames.append(d.getName()).append(' ');
+                }
+            }
+        } catch (Throwable ignored) {}
+        String check = (padNames.toString() + " " + sb.toString()).toLowerCase(java.util.Locale.ROOT);
+        if (check.contains("sony") || check.contains("dualshock") || check.contains("dualsense")
+                || check.contains("playstation") || check.contains("ps4") || check.contains("ps5")) {
+            return 0; // PlayStation
+        }
+        if (check.contains("xbox") || check.contains("x-box") || check.contains("microsoft") || check.contains("xinput")) {
+            return 2; // Xbox
+        }
+        if (check.contains("nintendo") || check.contains("switch") || check.contains("pro controller")
+                || check.contains("joy-con") || check.contains("anbernic") || check.contains("rg477")
+                || check.contains("rg406") || check.contains("rg556") || check.contains("rg557")
+                || check.contains("rg405") || check.contains("rg35") || check.contains("retroid")
+                || check.contains("rp4") || check.contains("rp5") || check.contains("rpmini")
+                || check.contains("odin") || check.contains("ayn") || check.contains("miyoo")
+                || check.contains("trimui") || check.contains("powkiddy")) {
+            return 4; // Nintendo (A right, B bottom, X top, Y left)
+        }
+        return 2; // Xbox default
+    }
+
+    static String nombreControlMode(int mode) {
+        if (mode == 0) return "PlayStation";
+        if (mode == 4) return "Nintendo";
+        return "Xbox";
+    }
 
     private interface Valor {
         int leer();
@@ -110,6 +157,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         super.onCreate(savedInstanceState);
         resetPadState();
         padActivo = Estilo.hayMando();
+        padLayoutAuto = detectarControlModeDispositivo();
         Estilo.pantallaCompleta(this);
         construirMenuRapido();
         Logros.oyente = id -> runOnUiThread(() -> mostrarLogro(id));
@@ -131,6 +179,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            padActivo = Estilo.hayMando();
+            padLayoutAuto = detectarControlModeDispositivo();
             Estilo.pantallaCompleta(this);
         }
     }
@@ -353,40 +403,38 @@ public class JuegoActivity extends UnityPlayerActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Estilo.panel(this));
-        int p = Estilo.dp(this, 14);
-        card.setPadding(p, p, p, p);
+        card.setPadding(Estilo.dp(this, 26), Estilo.dp(this, 22), Estilo.dp(this, 26), Estilo.dp(this, 20));
 
         pestanasMenu = new LinearLayout(this);
         pestanasMenu.setGravity(Gravity.CENTER_HORIZONTAL);
         pestanasMenu.setClipChildren(false);
         pestanasMenu.setClipToPadding(false);
-        pestanasMenu.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 4));
+        pestanasMenu.setPadding(0, Estilo.dp(this, 2), 0, Estilo.dp(this, 4));
         card.addView(pestanasMenu);
-
-        View sep = new View(this);
-        sep.setBackgroundColor(Color.argb(90, 240, 168, 64));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Estilo.dp(this, 1));
-        sp.topMargin = Estilo.dp(this, 4);
-        sp.bottomMargin = Estilo.dp(this, 8);
-        card.addView(sep, sp);
 
         scrollMenu = new ScrollView(this);
         scrollMenu.setFocusable(false);
         filasMenu = new LinearLayout(this);
         filasMenu.setOrientation(LinearLayout.VERTICAL);
-        filasMenu.setPadding(Estilo.dp(this, 6), 0, Estilo.dp(this, 6), Estilo.dp(this, 4));
+        filasMenu.setPadding(Estilo.dp(this, 6), Estilo.dp(this, 6), Estilo.dp(this, 6), Estilo.dp(this, 4));
         scrollMenu.addView(filasMenu);
-        card.addView(scrollMenu, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        slp.topMargin = Estilo.dp(this, 6);
+        slp.bottomMargin = Estilo.dp(this, 6);
+        card.addView(scrollMenu, slp);
 
-        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 11, Estilo.TENUE, false);
+        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 11, Estilo.TEXTO, false);
         ayuda.setGravity(Gravity.CENTER);
-        ayuda.setPadding(0, Estilo.dp(this, 6), 0, 0);
-        card.addView(ayuda);
+        ayuda.setBackground(Estilo.barra(this));
+        ayuda.setPadding(Estilo.dp(this, 16), Estilo.dp(this, 6), Estilo.dp(this, 16), Estilo.dp(this, 6));
+        card.addView(ayuda, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                Estilo.dp(this, 460), Estilo.dp(this, 360), Gravity.CENTER);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int maxW = Math.min(Estilo.dp(this, 500), Math.round(dm.widthPixels * 0.90f));
+        int maxH = Math.min(Estilo.dp(this, 390), Math.round(dm.heightPixels * 0.88f));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(maxW, maxH, Gravity.CENTER);
         overlayMenu.addView(card, clp);
         addContentView(overlayMenu, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -399,13 +447,12 @@ public class JuegoActivity extends UnityPlayerActivity {
         pestanasMenu.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], 14, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
-            t.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 5), Estilo.dp(this, 12), Estilo.dp(this, 5));
-            if (i == seccionMenu) {
-                t.setBackground(Estilo.fondo(this, Color.argb(170, 196, 44, 58), 12));
-            }
+            TextView t = Estilo.texto(this, SECCIONES[i], 13, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
+            t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
+            t.setPadding(Estilo.dp(this, 15), Estilo.dp(this, 7), Estilo.dp(this, 15), Estilo.dp(this, 7));
+            t.setBackground(Estilo.pestana(this, i == seccionMenu));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.setMargins(Estilo.dp(this, 4), 0, Estilo.dp(this, 4), 0);
+            tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
             t.setOnClickListener(v -> { seccionMenu = n; filaIndice = 0; pintarSeccionMenu(); });
             pestanasMenu.addView(t, tp);
         }
@@ -500,6 +547,12 @@ public class JuegoActivity extends UnityPlayerActivity {
                             public int leer() { return Math.max(0, Math.min(2, Ajustes.touchMode(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setTouchMode(JuegoActivity.this, v); notificarUnity(); }
                         });
+                filaOpcion("Disposición de botones",
+                        new String[] { "Auto", "Xbox", "Nintendo", "PlayStation" },
+                        new Valor() {
+                            public int leer() { return Math.max(0, Math.min(3, Ajustes.padLayout(JuegoActivity.this))); }
+                            public void poner(int v) { Ajustes.setPadLayout(JuegoActivity.this, v); notificarUnity(); }
+                        });
                 break;
 
             default: // Trucos
@@ -556,12 +609,13 @@ public class JuegoActivity extends UnityPlayerActivity {
     private void filaOpcion(String nombre, final String[] textos, final Valor valor) {
         LinearLayout f = new LinearLayout(this);
         f.setGravity(Gravity.CENTER_VERTICAL);
-        int p = Estilo.dp(this, 9);
-        f.setPadding(p * 2, p, p * 2, p);
-        f.setBackground(Estilo.fondo(this, Color.argb(135, 34, 40, 56), 12));
-        TextView t = Estilo.texto(this, nombre, 14, Estilo.TEXTO, false);
+        f.setPadding(Estilo.dp(this, 22), Estilo.dp(this, 10), Estilo.dp(this, 22), Estilo.dp(this, 10));
+        f.setBackground(Estilo.fila(this));
+        TextView t = Estilo.texto(this, nombre, 13.5f, Estilo.TEXTO, false);
+        t.setShadowLayer(3, 0, 1, Color.argb(200, 0, 0, 0));
         f.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView v = Estilo.texto(this, "", 14, Estilo.CIAN, true);
+        final TextView v = Estilo.texto(this, "", 13.5f, Estilo.CIAN, true);
+        v.setShadowLayer(3, 0, 1, Color.argb(200, 0, 0, 0));
         f.addView(v);
         final Runnable pintar = () -> {
             int idx = Math.max(0, Math.min(textos.length - 1, valor.leer()));
@@ -619,26 +673,17 @@ public class JuegoActivity extends UnityPlayerActivity {
     private void actualizarFocoFila() {
         if (filasMenu == null) return;
         int count = filasMenu.getChildCount();
+        GradientDrawable borde = new GradientDrawable();
+        borde.setColor(Color.TRANSPARENT);
+        borde.setCornerRadius(Estilo.dp(this, 6));
+        borde.setStroke(Estilo.dp(this, 2.5f), Estilo.CIAN);
         for (int i = 0; i < count; i++) {
             View v = filasMenu.getChildAt(i);
             boolean sel = (i == filaIndice);
-            if (v instanceof Button) {
-                GradientDrawable bg;
-                if (seccionMenu == 0 && i == 0) {
-                    bg = new GradientDrawable(
-                            GradientDrawable.Orientation.LEFT_RIGHT,
-                            new int[] { Estilo.CARMESI, Estilo.AMBAR });
-                    bg.setCornerRadius(Estilo.dp(this, 14));
-                } else {
-                    bg = Estilo.fondo(this, sel ? Color.rgb(52, 60, 82) : Estilo.CONTROL, 14);
-                }
-                if (sel) bg.setStroke(Estilo.dp(this, 3), Estilo.AMBAR);
-                v.setBackground(bg);
-            } else {
-                GradientDrawable bg = Estilo.fondo(this, sel ? Color.argb(190, 48, 58, 82) : Color.argb(135, 34, 40, 56), 12);
-                if (sel) bg.setStroke(Estilo.dp(this, 2), Estilo.CIAN);
-                v.setBackground(bg);
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                v.setForeground(sel ? borde : null);
             }
+            v.animate().scaleX(sel ? 1.02f : 1f).scaleY(sel ? 1.02f : 1f).setDuration(90).start();
             if (sel && scrollMenu != null) {
                 final View fv = v;
                 scrollMenu.post(() -> scrollMenu.smoothScrollTo(0, Math.max(0, fv.getTop() - Estilo.dp(this, 24))));

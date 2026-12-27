@@ -50,14 +50,13 @@ public final class OpcionesActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Estilo.panel(this));
-        int p = Estilo.dp(this, 14);
-        panel.setPadding(p, p, p, p);
+        panel.setPadding(Estilo.dp(this, 26), Estilo.dp(this, 22), Estilo.dp(this, 26), Estilo.dp(this, 20));
 
         pestanas = new LinearLayout(this);
         pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
         pestanas.setClipChildren(false);
         pestanas.setClipToPadding(false);
-        pestanas.setPadding(0, Estilo.dp(this, 6), 0, Estilo.dp(this, 6));
+        pestanas.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 4));
         panel.addView(pestanas);
 
         ScrollView desplazar = new ScrollView(this);
@@ -66,21 +65,25 @@ public final class OpcionesActivity extends Activity {
         filas.setOrientation(LinearLayout.VERTICAL);
         filas.setClipChildren(false);
         filas.setClipToPadding(false);
-        int fp = Estilo.dp(this, 12);
-        filas.setPadding(fp, Estilo.dp(this, 8), fp, Estilo.dp(this, 8));
+        int fp = Estilo.dp(this, 8);
+        filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 6));
         desplazar.addView(filas);
 
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
-        lpd.topMargin = Estilo.dp(this, 10);
+        lpd.topMargin = Estilo.dp(this, 8);
+        lpd.bottomMargin = Estilo.dp(this, 6);
         panel.addView(desplazar, lpd);
 
-        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TENUE, false);
+        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TEXTO, false);
         ayuda.setGravity(Gravity.CENTER);
-        panel.addView(ayuda);
+        ayuda.setBackground(Estilo.barra(this));
+        ayuda.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 7), Estilo.dp(this, 18), Estilo.dp(this, 7));
+        panel.addView(ayuda, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
-        int m = Estilo.dp(this, 22);
-        lp.setMargins(m * 2, m, m * 2, m);
+        int mx = Estilo.dp(this, 26);
+        int my = Estilo.dp(this, 16);
+        lp.setMargins(mx, my, mx, my);
         raiz.addView(panel, lp);
 
         setContentView(raiz);
@@ -92,15 +95,14 @@ public final class OpcionesActivity extends Activity {
         pestanas.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], 15, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
-            t.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 6), Estilo.dp(this, 12), Estilo.dp(this, 6));
-            if (i == seccion) {
-                t.setBackground(Estilo.fondo(this, Color.argb(170, 196, 44, 58), 12));
-            }
+            TextView t = Estilo.texto(this, SECCIONES[i], 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
+            t.setPadding(Estilo.dp(this, 16), Estilo.dp(this, 8), Estilo.dp(this, 16), Estilo.dp(this, 8));
+            t.setBackground(Estilo.pestana(this, i == seccion));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.setMargins(Estilo.dp(this, 4), 0, Estilo.dp(this, 4), 0);
+            tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
             t.setOnClickListener(v -> { seccion = n; mostrar(); });
-            Estilo.foco(t, 12);
+            Estilo.foco(t, 8);
             pestanas.addView(t, tp);
         }
 
@@ -157,7 +159,11 @@ public final class OpcionesActivity extends Activity {
                 fila("Controles táctiles",
                         new String[] { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" },
                         new PrefValor(c, PrefValor.TOUCH));
-                nota("Mando físico: " + (Estilo.hayMando() ? "Detectado" : "No detectado (táctil disponible automáticamente)"));
+                fila("Disposición de botones",
+                        new String[] { "Auto (dispositivo)", "Xbox (A/B/X/Y)", "Nintendo (A/B/X/Y)", "PlayStation (×/○/□/△)" },
+                        new PrefValor(c, PrefValor.PAD_LAYOUT));
+                String detLayout = JuegoActivity.nombreControlMode(JuegoActivity.detectarControlModeDispositivo());
+                nota("Mando físico: " + (Estilo.hayMando() ? "Detectado · " + detLayout : "No detectado (táctil automático) · " + detLayout));
                 restablecer();
                 break;
 
@@ -173,12 +179,55 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
 
-            default:
-                nota("Crow Country · Android Port · versión " + version() + "\n"
-                        + "KB-retro\n\n"
-                        + "Sin assets con copyright en la APK.\n"
-                        + "Los datos del juego y la banda sonora se importan desde tu copia legal de PC.");
+            default: {
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setGravity(Gravity.CENTER_HORIZONTAL);
+                box.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 6), Estilo.dp(this, 12), Estilo.dp(this, 6));
+
+                TextView titulo = Estilo.texto(this, "Crow Country · Port Android · v" + version(), 15, Estilo.AMBAR, true);
+                titulo.setGravity(Gravity.CENTER);
+                box.addView(titulo);
+
+                TextView orig = Estilo.texto(this,
+                        "Juego original desarrollado por SFB Games (Adam Vian & Tom Vian)\nMúsica original de Ockeroid",
+                        12.5f, Estilo.TEXTO, false);
+                orig.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lpo = new LinearLayout.LayoutParams(-1, -2);
+                lpo.topMargin = Estilo.dp(this, 4);
+                box.addView(orig, lpo);
+
+                int logoId = getResources().getIdentifier("logo_cerebrosolido", "drawable", getPackageName());
+                if (logoId != 0) {
+                    int altoPx = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+                    int logoSide = Math.max(Estilo.dp(this, 110), Math.min(Estilo.dp(this, 175), Math.round(altoPx * 0.30f)));
+                    ImageView logoView = new ImageView(this);
+                    logoView.setImageResource(logoId);
+                    logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    LinearLayout.LayoutParams lplogo = new LinearLayout.LayoutParams(logoSide, logoSide);
+                    lplogo.topMargin = Estilo.dp(this, 12);
+                    lplogo.bottomMargin = Estilo.dp(this, 4);
+                    box.addView(logoView, lplogo);
+                }
+
+                TextView autor = Estilo.texto(this, "@Cerebrosolido", 16, Estilo.AMBAR, true);
+                autor.setShadowLayer(8, 0, 0, Estilo.CARMESI);
+                autor.setGravity(Gravity.CENTER);
+                box.addView(autor);
+
+                TextView legal = Estilo.texto(this,
+                        "Proyecto fan, no oficial.\n"
+                                + "Todos los créditos y derechos pertenecen a sus respectivos autores.\n"
+                                + "Esta versión no incluye material con copyright; requiere tu copia legal de PC.",
+                        11.5f, Estilo.TENUE, false);
+                legal.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lpleg = new LinearLayout.LayoutParams(-1, -2);
+                lpleg.topMargin = Estilo.dp(this, 10);
+                box.addView(legal, lpleg);
+
+                filas.addView(box, new LinearLayout.LayoutParams(-1, -2));
                 break;
+            }
         }
         if (filas.getChildCount() > 0) filas.getChildAt(0).requestFocus();
     }
@@ -201,6 +250,7 @@ public final class OpcionesActivity extends Activity {
         static final int CHEAT_UNLOCK = 14;
         static final int CHEAT_SPEED = 15;
         static final int NATIVE_FILTER = 16;
+        static final int PAD_LAYOUT = 17;
         private static final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -221,6 +271,7 @@ public final class OpcionesActivity extends Activity {
                     return 1;
                 }
                 case NATIVE_FILTER: return Ajustes.nativeFilter(c) ? 1 : 0;
+                case PAD_LAYOUT: return Math.max(0, Math.min(3, Ajustes.padLayout(c)));
                 case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
                 case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
                 case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
@@ -252,6 +303,9 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case NATIVE_FILTER:
                     Ajustes.setNativeFilter(c, v == 1);
+                    break;
+                case PAD_LAYOUT:
+                    Ajustes.setPadLayout(c, v);
                     break;
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
@@ -301,12 +355,13 @@ public final class OpcionesActivity extends Activity {
     private void fila(String nombre, final String[] textos, final Valor valor) {
         LinearLayout f = new LinearLayout(this);
         f.setGravity(Gravity.CENTER_VERTICAL);
-        int p = Estilo.dp(this, 10);
-        f.setPadding(p * 2, p, p * 2, p);
-        f.setBackground(Estilo.fondo(this, Color.argb(135, 34, 40, 56), 12));
-        TextView t = Estilo.texto(this, nombre, 15, Estilo.TEXTO, false);
+        f.setPadding(Estilo.dp(this, 24), Estilo.dp(this, 11), Estilo.dp(this, 24), Estilo.dp(this, 11));
+        f.setBackground(Estilo.fila(this));
+        TextView t = Estilo.texto(this, nombre, 14.5f, Estilo.TEXTO, false);
+        t.setShadowLayer(3, 0, 1, Color.argb(200, 0, 0, 0));
         f.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView v = Estilo.texto(this, "", 15, Estilo.CIAN, true);
+        final TextView v = Estilo.texto(this, "", 14.5f, Estilo.CIAN, true);
+        v.setShadowLayer(3, 0, 1, Color.argb(200, 0, 0, 0));
         f.addView(v);
         final Runnable pintar = () -> {
             int idx = Math.max(0, Math.min(textos.length - 1, valor.leer()));
@@ -315,7 +370,7 @@ public final class OpcionesActivity extends Activity {
         pintar.run();
         f.setTag(new Object[] { textos, valor, pintar });
         f.setOnClickListener(view -> cambiar(view, 1));
-        Estilo.foco(f, 12);
+        Estilo.foco(f, 6);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Estilo.dp(this, 6);
         filas.addView(f, lp);
@@ -358,7 +413,8 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_PSX_DITHER);
                     break;
                 case 2:
-                    e.remove(Ajustes.K_TOUCH_MODE);
+                    e.remove(Ajustes.K_TOUCH_MODE)
+                     .remove(Ajustes.K_PAD_LAYOUT);
                     break;
                 case 3:
                     e.remove(Ajustes.K_CHEAT_GOD)
