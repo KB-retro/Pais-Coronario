@@ -169,6 +169,7 @@ namespace PaisCoronario.AndroidPort
 
         private const string CustomControllerTag = "AndroidPad";
         private const float StickDeadzone = 0.15f;
+        private const float PhysicalStickDeadzone = 0.22f;
 
         // Bitmask matching JuegoActivity.java
         private const int BIT_A = 1 << 0;
@@ -316,40 +317,42 @@ namespace PaisCoronario.AndroidPort
 
         private Rect _lastSafeArea;
         private float _shootHoldTime;
+        private float _reloadHoldTime;
 
         private void InitButtons()
         {
             // Order matters for hit-testing priority (primary & top buttons checked cleanly).
-            // Exact mappings verified against CrowCountryKeyMap.cs & level0 Rewired actions:
-            //   Down (2)=Confirm/Examine, Right (4)=Run(hold)/Cancel, Left (3)=Flashlight/Grenade,
-            //   Up (0)=Inventory/Switch, Middle (6)=Map, Start (5)=Pause,
-            //   L (8)/Combat Raise (21)=Aim, R (7)/Combat Shoot (20)=Shoot, Combat Reload (22)=Reload,
-            //   L2 (10)/R2 (9)=Rotate Camera.
+            // Exact verified mappings from PlayMakerGlobals (resources.assets) & CharacterCameraPrefab FSMs:
+            //   Right Button (4)=CONFIRM/INTERACT/USE, Down Button (2)=CANCEL/HOLD TO RUN/QUICK TURN,
+            //   Left Button (3)=FLASHLIGHT/GRENADE, Up Button (0)=WALK BACK/CROWBAR,
+            //   Middle Button (6)=MAP, L Button (8)=INVENTORY/SWITCH WEAPON, R Button (7)=MAP/EXIT INV,
+            //   Start Button (5)=PAUSE, R2 Button (9)=RUN(shoulder), RX axis=ROTATE CAMERA,
+            //   Combat Raise (21)=AIM, Combat Shoot (20)=SHOOT, Combat Reload (22)=RELOAD.
             _buttons = new TouchBtn[]
             {
                 // 0: Interact / Confirm (large blue steel circle: hand + magnifier)
-                new TouchBtn { Label = "A",     ActionId = 2,  SecondaryActionId = -1, IconName = "pad_interact", HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 1: Run / Cancel (amber circle: running boot)
-                new TouchBtn { Label = "B",     ActionId = 4,  SecondaryActionId = -1, IconName = "pad_run",      HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 2: Reload (amber circle: revolver — Combat Reload only, never toggles flashlight)
+                new TouchBtn { Label = "ACT",   ActionId = 4,  SecondaryActionId = -1, IconName = "pad_interact", HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 1: Run / Cancel / Quick Turn (amber circle: running boot)
+                new TouchBtn { Label = "RUN",   ActionId = 2,  SecondaryActionId = -1, IconName = "pad_run",      HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 2: Reload (amber circle: revolver — auto-raises & reloads)
                 new TouchBtn { Label = "REL",   ActionId = 22, SecondaryActionId = -1, IconName = "pad_reload",   HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 3: Shoot / Fire (red glowing circle: crosshair — auto-raises weapon while held & fires)
-                new TouchBtn { Label = "FIRE",  ActionId = 7,  SecondaryActionId = 20, IconName = "pad_shoot",    HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 3: Shoot / Fire (red glowing circle: crosshair — auto-raises & fires)
+                new TouchBtn { Label = "FIRE",  ActionId = 20, SecondaryActionId = -1, IconName = "pad_shoot",    HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
                 // 4: Flashlight / Torch (amber circle: lantern — Left Button = TORCH / Grenade while aiming)
                 new TouchBtn { Label = "LUZ",   ActionId = 3,  SecondaryActionId = -1, IconName = "pad_lantern",  HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
                 // 5: Map (left half of pad_map_inv wide plate)
                 new TouchBtn { Label = "MAP",   ActionId = 6,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 0,  FingerId = -1 },
-                // 6: Inventory / Up (right half of pad_map_inv wide plate)
-                new TouchBtn { Label = "INV",   ActionId = 0,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 1,  FingerId = -1 },
+                // 6: Inventory / Switch Weapon (right half of pad_map_inv wide plate)
+                new TouchBtn { Label = "INV",   ActionId = 8,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 1,  FingerId = -1 },
                 // 7: Pause (left half of pad_pause wide plate)
                 new TouchBtn { Label = "PAUSE", ActionId = 5,  SecondaryActionId = -1, IconName = "pad_pause",    HideIfIcon = true,  PlateHalf = 0,  FingerId = -1 },
                 // 8: Quick Menu gear (right half of pad_pause wide plate)
                 new TouchBtn { Label = "MENU",  ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",    HideIfIcon = true,  PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
-                // 9 & 10: Compact camera rotate pills (L2 / R2)
-                new TouchBtn { Label = "CAM-",  ActionId = 10, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Label = "CAM+",  ActionId = 9,  SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
-                // 11: Optional dedicated Aim pill (L1 / Combat Raise) for 2-thumb aim+shoot/reload
-                new TouchBtn { Label = "AIM",   ActionId = 8,  SecondaryActionId = 21, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
+                // 9 & 10: Compact camera rotate pills (drive RX axis = -1 / +1)
+                new TouchBtn { Label = "CAM-",  ActionId = -2, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Label = "CAM+",  ActionId = -3, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
+                // 11: Optional dedicated Aim pill (Combat Raise) for 2-thumb aim+shoot/reload
+                new TouchBtn { Label = "AIM",   ActionId = 21, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
             };
         }
 
@@ -645,9 +648,9 @@ namespace PaisCoronario.AndroidPort
             catch (Exception) { }
         }
 
-        private static float ApplyDeadzone(float v)
+        private static float ApplyDeadzone(float v, float deadzone = StickDeadzone)
         {
-            return Mathf.Abs(v) < StickDeadzone ? 0f : Mathf.Clamp(v, -1f, 1f);
+            return Mathf.Abs(v) < deadzone ? 0f : Mathf.Clamp(v, -1f, 1f);
         }
 
         private bool IsTouchActionHeld(int actionId)
@@ -691,9 +694,13 @@ namespace PaisCoronario.AndroidPort
                 }
                 catch (Exception) { }
             }
+            // Always prefer AndroidInputBridge on Android (both touchscreen and gamepad)
+            // so PlayMaker actions never double-fire with Rewired's CustomController.
+            AndroidInputBridge.PreferAndroidPad = true;
+#else
+            AndroidInputBridge.PreferAndroidPad = pPadActivo;
 #endif
             int pEffective = pButtons | pLatch;
-            AndroidInputBridge.PreferAndroidPad = pPadActivo;
 
             // Only use Unity's positional JoystickButton fallback when no Android KeyEvent pad is active.
             // Mixing positional JoystickButton0..3 with Android KEYCODE_BUTTON_A/B/X/Y causes double-fire
@@ -709,10 +716,10 @@ namespace PaisCoronario.AndroidPort
             bool jL3 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton8);
             bool jR3 = !pPadActivo && Input.GetKey(KeyCode.JoystickButton9);
 
-            float lx = ApplyDeadzone(pLX);
-            float ly = ApplyDeadzone(-pLY);
-            float rx = ApplyDeadzone(pRX);
-            float ry = ApplyDeadzone(-pRY);
+            float lx = ApplyDeadzone(pLX, PhysicalStickDeadzone);
+            float ly = ApplyDeadzone(-pLY, PhysicalStickDeadzone);
+            float rx = ApplyDeadzone(pRX, PhysicalStickDeadzone);
+            float ry = ApplyDeadzone(-pRY, PhysicalStickDeadzone);
 
             if (_stickFingerId != -1 || _stickValue.sqrMagnitude > 0.0001f)
             {
@@ -720,16 +727,21 @@ namespace PaisCoronario.AndroidPort
                 ly = _stickValue.y;
             }
 
-            float dx = ApplyDeadzone(pHX);
-            float dy = ApplyDeadzone(-pHY);
+            // Touch CAM- / CAM+ pills drive the RX axis directly (verified in turn camera FSM)
+            if (_buttons != null && _buttons.Length > 10)
+            {
+                if (_buttons[9].Held) rx = -1f;
+                else if (_buttons[10].Held) rx = 1f;
+            }
+
+            // Keep DPAD X/Y separate from LX/LY so analog/touch stick never triggers
+            // Control Mode Check Con's 'using dpad' tank-controls mode (menus read LX/LY directly).
+            float dx = ApplyDeadzone(pHX, PhysicalStickDeadzone);
+            float dy = ApplyDeadzone(-pHY, PhysicalStickDeadzone);
             if ((pEffective & BIT_DPAD_RIGHT) != 0) dx = 1f;
             else if ((pEffective & BIT_DPAD_LEFT) != 0) dx = -1f;
             if ((pEffective & BIT_DPAD_UP) != 0) dy = 1f;
             else if ((pEffective & BIT_DPAD_DOWN) != 0) dy = -1f;
-
-            // Fall back DPAD to LX/LY when D-pad is neutral so left stick and touch stick also navigate menus
-            if (Mathf.Approximately(dx, 0f)) dx = lx;
-            if (Mathf.Approximately(dy, 0f)) dy = ly;
 
             bool bA = (pEffective & BIT_A) != 0 || jA;
             bool bB = (pEffective & BIT_B) != 0 || jB;
@@ -740,9 +752,9 @@ namespace PaisCoronario.AndroidPort
             bool bL2 = (pEffective & BIT_L2) != 0 || pL2 > 0.35f;
             bool bR2 = (pEffective & BIT_R2) != 0 || pR2 > 0.35f;
 
-            // Touch combo helpers so Crow Country's 2-button combat works smoothly on touchscreens:
-            bool touchAim = IsTouchActionHeld(8) || IsTouchActionHeld(21);
-            bool touchShoot = IsTouchActionHeld(7) || IsTouchActionHeld(20);
+            // Touch combat helpers so Crow Country's 2-button combat works smoothly on touchscreens:
+            bool touchAim = IsTouchActionHeld(21);
+            bool touchShoot = IsTouchActionHeld(20);
             bool touchReload = IsTouchActionHeld(22);
             if (touchShoot)
             {
@@ -752,13 +764,28 @@ namespace PaisCoronario.AndroidPort
             {
                 _shootHoldTime = 0f;
             }
-            bool touchRaiseAuto = touchAim || touchShoot;
-            bool touchFireNow = touchShoot && (touchAim || _shootHoldTime >= 0.05f);
-            bool isAiming = bL1 || bL2 || touchRaiseAuto;
+            if (touchReload)
+            {
+                _reloadHoldTime += Time.unscaledDeltaTime;
+            }
+            else
+            {
+                _reloadHoldTime = 0f;
+            }
+            bool touchRaiseAuto = touchAim || touchShoot || touchReload;
+            bool touchFireNow = touchShoot && (touchAim || _shootHoldTime >= 0.06f);
+            bool touchReloadNow = touchReload && (touchAim || _reloadHoldTime >= 0.06f);
+
+            // Physical gamepad combat helpers matching UIButtonIcon.cs 100%:
+            bool classicCombat = AndroidPortBootstrap.GetCombatControlsClassic();
+            bool swappedSR = AndroidPortBootstrap.GetShootReloadSwapped();
+            bool padRaise = classicCombat ? bR1 : bL2;
+            bool padShoot = classicCombat ? (swappedSR ? bB : bA) : (swappedSR ? bR2 : bR1);
+            bool padReload = classicCombat ? (swappedSR ? bA : bB) : (swappedSR ? bR1 : bR2);
 
             // Respect device button letters matching Crow Country's official icon sheets:
-            // Xbox (2) / PS (0): Down=A/×, Right=B/○, Left=X/□, Up=Y/△
-            // Nintendo (4):      Down=A,   Right=B,   Left=Y,   Up=X
+            // Xbox (2) / PS (1): Up=Y/△, Left=X/□, Right(confirm)=A/×, Down(cancel/run)=B/○
+            // Nintendo (4):      Up=X,   Left=Y,   Right(confirm)=A,   Down(cancel/run)=B
             bool isNintendoLayout = (AndroidPortBootstrap.GetTargetControlMode() == 4);
             bool upBtn = isNintendoLayout ? bX : bY;
             bool leftBtn = isNintendoLayout ? bY : bX;
@@ -770,21 +797,21 @@ namespace PaisCoronario.AndroidPort
             _frameAxes[4] = dx;
             _frameAxes[5] = dy;
 
-            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                          // Up Button (Inventory/Switch)
-            _frameButtons[1] = bA || IsTouchActionHeld(2);                                             // Down Button (Confirm/Interact)
-            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                        // Left Button (Flashlight/Grenade)
-            _frameButtons[3] = bB || IsTouchActionHeld(4) || (touchReload && isAiming);                // Right Button (Cancel/Run, Reload when aiming)
+            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                          // Up Button (Walk back / Crowbar)
+            _frameButtons[1] = bB || IsTouchActionHeld(2);                                             // Down Button (Cancel / Hold to Run / Quick Turn)
+            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                        // Left Button (Flashlight / Grenade)
+            _frameButtons[3] = bA || IsTouchActionHeld(4);                                             // Right Button (Confirm / Interact / Use)
             _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || IsTouchActionHeld(5);        // Start Button (Pause)
             _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);      // Middle Button (Map)
-            _frameButtons[6] = bR1 || touchFireNow;                                                    // R Button
-            _frameButtons[7] = bL1 || touchRaiseAuto;                                                  // L Button
-            _frameButtons[8] = bR2 || IsTouchActionHeld(9);                                            // R2 Button (Cam+)
-            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                           // L2 Button (Cam-)
+            _frameButtons[6] = (bR1 && !padRaise) || IsTouchActionHeld(7);                             // R Button (Map / Exit Inventory)
+            _frameButtons[7] = bL1 || IsTouchActionHeld(8);                                            // L Button (Inventory / Switch Weapon)
+            _frameButtons[8] = (bR2 && !padRaise) || IsTouchActionHeld(9);                             // R2 Button (Run shoulder)
+            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                           // L2 Button
             _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                     // L3
             _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                     // R3
-            _frameButtons[12] = bR1 || bR2 || touchFireNow;                                            // Combat Shoot
-            _frameButtons[13] = bL1 || bL2 || touchRaiseAuto;                                          // Combat Raise
-            _frameButtons[14] = touchReload || (isAiming && bB) || leftBtn;                            // Combat Reload
+            _frameButtons[12] = (padRaise && padShoot) || touchFireNow;                                // Combat Shoot
+            _frameButtons[13] = padRaise || touchRaiseAuto;                                            // Combat Raise
+            _frameButtons[14] = (padRaise && padReload) || touchReloadNow;                             // Combat Reload
         }
 
         private void OnInputSourceUpdate()
@@ -970,7 +997,7 @@ namespace PaisCoronario.AndroidPort
                             claimed = true;
                             if (!_buttons[i].WasHeld)
                             {
-                                AndroidHaptics.Vibrate(0.28f, 0.022f, 0);
+                                AndroidHaptics.Vibrate(0.22f, 0.018f, 0);
                                 if (_buttons[i].IsQuickMenu)
                                 {
                                     openQuickMenu = true;

@@ -82,23 +82,30 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
         private static bool _ctrlModeReflected;
         private static PropertyInfo _pmGlobalVarsProp;
         private static MethodInfo _pmFindFsmIntMethod;
+        private static MethodInfo _pmFindFsmBoolMethod;
         private static FieldInfo _kocIsKeyboardField;
-#if UNITY_ANDROID && !UNITY_EDITOR
         private static AndroidJavaClass _juegoActivityCls;
 #endif
+        private static bool _combatControlsClassic;
+        private static bool _shootReloadSwapped;
+
+        public static bool GetCombatControlsClassic() => _combatControlsClassic;
+        public static bool GetShootReloadSwapped() => _shootReloadSwapped;
 
         /// <summary>Returns Crow Country Control Mode matching the device/user setting:
-        /// 0 = PlayStation, 2 = Xbox, 4 = Nintendo (RG477M / Switch / Odin 2 NS).</summary>
+        /// 1 = PlayStation, 2 = Xbox, 4 = Nintendo (RG477M / Switch / Odin 2 NS).
+        /// All values are &gt; 0 so EveryScenePrefab's Forced Console? check deactivates its override loop.</summary>
         public static int GetTargetControlMode()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             int pref = ReadLauncherInt("PC_PadLayout", 0);
             if (pref == 1) return 2; // Xbox
             if (pref == 2) return 4; // Nintendo
-            if (pref == 3) return 0; // PlayStation
+            if (pref == 3) return 1; // PlayStation
             try
             {
                 if (_juegoActivityCls == null)
@@ -106,11 +113,29 @@ namespace PaisCoronario.AndroidPort
                     _juegoActivityCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
                 }
                 int autoMode = _juegoActivityCls.GetStatic<int>("padLayoutAuto");
-                if (autoMode == 0 || autoMode == 2 || autoMode == 4) return autoMode;
+                if (autoMode == 0) return 1;
+                if (autoMode == 1 || autoMode == 2 || autoMode == 4) return autoMode;
             }
             catch (Exception) { }
 #endif
             return 2; // Default Xbox ABXY
+        }
+
+        private static void SetFsmIntIfNeeded(object globals, string varName, int target)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            object fsmInt = _pmFindFsmIntMethod.Invoke(globals, new object[] { varName });
+            if (fsmInt == null) return;
+            PropertyInfo valProp = fsmInt.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+            if (valProp != null && valProp.CanRead && valProp.CanWrite)
+            {
+                int cur = Convert.ToInt32(valProp.GetValue(fsmInt, null));
+                if (cur != target)
+                {
+                    valProp.SetValue(fsmInt, target, null);
+                }
+            }
+#endif
         }
 
         private static void EnforceControllerMode()
@@ -134,6 +159,7 @@ namespace PaisCoronario.AndroidPort
                     {
                         _pmGlobalVarsProp = fsmVarsType.GetProperty("GlobalVariables", BindingFlags.Public | BindingFlags.Static);
                         _pmFindFsmIntMethod = fsmVarsType.GetMethod("FindFsmInt", new[] { typeof(string) });
+                        _pmFindFsmBoolMethod = fsmVarsType.GetMethod("FindFsmBool", new[] { typeof(string) });
                     }
 
                     Type kocType = Type.GetType("com.sfbgames.playmaker.KeyboardOrControllerCheck, Assembly-CSharp");
@@ -161,18 +187,25 @@ namespace PaisCoronario.AndroidPort
                     object globals = _pmGlobalVarsProp.GetValue(null, null);
                     if (globals != null)
                     {
-                        object fsmInt = _pmFindFsmIntMethod.Invoke(globals, new object[] { "Control Mode" });
-                        if (fsmInt != null)
+                        int target = GetTargetControlMode();
+                        // Write Control Mode Console (> 0) first so EveryScenePrefab's Forced Console?
+                        // transitions to Set to Forced -> Deactivate instead of resetting Control Mode to Xbox (2).
+                        SetFsmIntIfNeeded(globals, "Control Mode Console", target);
+                        SetFsmIntIfNeeded(globals, "Control Mode", target);
+
+                        if (_pmFindFsmBoolMethod != null)
                         {
-                            PropertyInfo valProp = fsmInt.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
-                            if (valProp != null && valProp.CanRead && valProp.CanWrite)
+                            object combatBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSCombatControls" });
+                            if (combatBool != null)
                             {
-                                int cur = Convert.ToInt32(valProp.GetValue(fsmInt, null));
-                                int target = GetTargetControlMode();
-                                if (cur != target)
-                                {
-                                    valProp.SetValue(fsmInt, target, null);
-                                }
+                                PropertyInfo vp = combatBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                                if (vp != null && vp.CanRead) _combatControlsClassic = Convert.ToBoolean(vp.GetValue(combatBool, null));
+                            }
+                            object srBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSShootReload" });
+                            if (srBool != null)
+                            {
+                                PropertyInfo vp = srBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                                if (vp != null && vp.CanRead) _shootReloadSwapped = Convert.ToBoolean(vp.GetValue(srBool, null));
                             }
                         }
                     }
@@ -188,6 +221,7 @@ namespace PaisCoronario.AndroidPort
             AttachPostFXToCameras();
             ApplyNativeFilterSettings();
             ApplyResponsiveAspect();
+            EnforceControllerMode();
             var tc = GetComponent<CrowCountryTouchControls>();
             if (tc != null)
             {

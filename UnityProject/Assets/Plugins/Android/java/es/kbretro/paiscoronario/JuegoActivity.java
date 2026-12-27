@@ -46,7 +46,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     public static volatile float padL2 = 0f;
     public static volatile float padR2 = 0f;
     public static volatile boolean padActivo = false;
-    public static volatile int padLayoutAuto = 2; // 0=PS, 2=Xbox, 4=Nintendo (CrowCountry Control Mode)
+    public static volatile int padLayoutAuto = 2; // 1=PS, 2=Xbox, 4=Nintendo (CrowCountry Control Mode)
 
     /** Devuelve y limpia los flancos de pulsación ocurridos desde el último frame de Unity. */
     public static int consumePadDownLatch() {
@@ -253,7 +253,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         String check = (padNames.toString() + " " + sb.toString()).toLowerCase(java.util.Locale.ROOT);
         if (check.contains("sony") || check.contains("dualshock") || check.contains("dualsense")
                 || check.contains("playstation") || check.contains("ps4") || check.contains("ps5")) {
-            return 0; // PlayStation
+            return 1; // PlayStation
         }
         if (check.contains("xbox") || check.contains("x-box") || check.contains("microsoft") || check.contains("xinput")) {
             return 2; // Xbox
@@ -271,7 +271,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     }
 
     static String nombreControlMode(int mode) {
-        if (mode == 0) return "PlayStation";
+        if (mode == 0 || mode == 1) return "PlayStation";
         if (mode == 4) return "Nintendo";
         return "Xbox";
     }
@@ -551,10 +551,10 @@ public class JuegoActivity extends UnityPlayerActivity {
             padHatY = hy;
             padL2 = l2;
             padR2 = r2;
-            if (Math.abs(lx) > 0.15f || Math.abs(ly) > 0.15f
-                    || Math.abs(rx) > 0.15f || Math.abs(ry) > 0.15f
-                    || Math.abs(hx) > 0.15f || Math.abs(hy) > 0.15f
-                    || l2 > 0.15f || r2 > 0.15f) {
+            if (Math.abs(lx) > 0.22f || Math.abs(ly) > 0.22f
+                    || Math.abs(rx) > 0.22f || Math.abs(ry) > 0.22f
+                    || Math.abs(hx) > 0.22f || Math.abs(hy) > 0.22f
+                    || l2 > 0.22f || r2 > 0.22f) {
                 padActivo = true;
             }
             return true;
