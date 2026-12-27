@@ -43,6 +43,7 @@ namespace PaisCoronario.AndroidPort
         }
 
         private float _nextShaderCheck;
+        private float _nextControlModeCheck;
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
@@ -52,7 +53,9 @@ namespace PaisCoronario.AndroidPort
             ApplyResponsiveAspect();
             AttachPostFXToCameras();
             RebindUnsupportedShaders();
+            EnforceControllerMode();
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
+            _nextControlModeCheck = Time.realtimeSinceStartup + 0.25f;
         }
 
         private void Update()
@@ -69,6 +72,84 @@ namespace PaisCoronario.AndroidPort
                 AttachPostFXToCameras();
                 RebindUnsupportedShaders();
             }
+            if (Time.realtimeSinceStartup >= _nextControlModeCheck)
+            {
+                _nextControlModeCheck = Time.realtimeSinceStartup + 0.5f;
+                EnforceControllerMode();
+            }
+        }
+
+        private static bool _ctrlModeReflected;
+        private static PropertyInfo _pmGlobalVarsProp;
+        private static MethodInfo _pmFindFsmIntMethod;
+        private static FieldInfo _kocIsKeyboardField;
+
+        private static void EnforceControllerMode()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (!_ctrlModeReflected)
+                {
+                    _ctrlModeReflected = true;
+                    Type fsmVarsType = Type.GetType("HutongGames.PlayMaker.FsmVariables, PlayMaker");
+                    if (fsmVarsType == null)
+                    {
+                        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+                        {
+                            fsmVarsType = asm.GetType("HutongGames.PlayMaker.FsmVariables");
+                            if (fsmVarsType != null) break;
+                        }
+                    }
+                    if (fsmVarsType != null)
+                    {
+                        _pmGlobalVarsProp = fsmVarsType.GetProperty("GlobalVariables", BindingFlags.Public | BindingFlags.Static);
+                        _pmFindFsmIntMethod = fsmVarsType.GetMethod("FindFsmInt", new[] { typeof(string) });
+                    }
+
+                    Type kocType = Type.GetType("com.sfbgames.playmaker.KeyboardOrControllerCheck, Assembly-CSharp");
+                    if (kocType == null)
+                    {
+                        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+                        {
+                            kocType = asm.GetType("com.sfbgames.playmaker.KeyboardOrControllerCheck");
+                            if (kocType != null) break;
+                        }
+                    }
+                    if (kocType != null)
+                    {
+                        _kocIsKeyboardField = kocType.GetField("isKeyboard", BindingFlags.Public | BindingFlags.Static);
+                    }
+                }
+
+                if (_kocIsKeyboardField != null)
+                {
+                    _kocIsKeyboardField.SetValue(null, false);
+                }
+
+                if (_pmGlobalVarsProp != null && _pmFindFsmIntMethod != null)
+                {
+                    object globals = _pmGlobalVarsProp.GetValue(null, null);
+                    if (globals != null)
+                    {
+                        object fsmInt = _pmFindFsmIntMethod.Invoke(globals, new object[] { "Control Mode" });
+                        if (fsmInt != null)
+                        {
+                            PropertyInfo valProp = fsmInt.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                            if (valProp != null && valProp.CanRead && valProp.CanWrite)
+                            {
+                                int cur = Convert.ToInt32(valProp.GetValue(fsmInt, null));
+                                if (cur == 3)
+                                {
+                                    valProp.SetValue(fsmInt, 0, null);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+#endif
         }
 
         public void ReloadLauncherPrefs(string _)

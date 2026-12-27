@@ -1,9 +1,113 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
 namespace PaisCoronario.AndroidPort
 {
+    /// <summary>
+    /// Zero-reflection input bridge read directly by patched PlayMaker input actions every frame.
+    /// Merges Android physical gamepads (RG477M, Odin 2 Portal, Xbox/PS/generic), Unity Joystick fallback,
+    /// and on-screen touch controls independently of Rewired.
+    /// </summary>
+    public static class AndroidInputBridge
+    {
+        private static readonly string[] ButtonNames =
+        {
+            "Up Button", "Down Button", "Left Button", "Right Button",
+            "Start Button", "Middle Button", "R Button", "L Button",
+            "R2 Button", "L2 Button", "L3", "R3",
+            "Combat Shoot", "Combat Raise", "Combat Reload"
+        };
+
+        private static readonly string[] AxisNames =
+        {
+            "LX", "LY", "RX", "RY", "DPAD X", "DPAD Y"
+        };
+
+        private static readonly bool[] _currButtons = new bool[ButtonNames.Length];
+        private static readonly bool[] _prevButtons = new bool[ButtonNames.Length];
+        private static readonly float[] _currAxes = new float[AxisNames.Length];
+        private static readonly float[] _prevAxes = new float[AxisNames.Length];
+        private static readonly Dictionary<string, int> _buttonIndex = BuildIndex(ButtonNames);
+        private static readonly Dictionary<string, int> _axisIndex = BuildIndex(AxisNames);
+
+        public static bool AnyButtonDown { get; private set; }
+
+        private static Dictionary<string, int> BuildIndex(string[] names)
+        {
+            var dict = new Dictionary<string, int>(names.Length, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < names.Length; i++) dict[names[i]] = i;
+            return dict;
+        }
+
+        public static void UpdateFrame(bool[] buttons, float[] axes)
+        {
+            bool anyDown = false;
+            for (int i = 0; i < _currButtons.Length; i++)
+            {
+                _prevButtons[i] = _currButtons[i];
+                bool next = buttons != null && i < buttons.Length && buttons[i];
+                _currButtons[i] = next;
+                if (next && !_prevButtons[i]) anyDown = true;
+            }
+            for (int i = 0; i < _currAxes.Length; i++)
+            {
+                _prevAxes[i] = _currAxes[i];
+                float next = (axes != null && i < axes.Length) ? Mathf.Clamp(axes[i], -1f, 1f) : 0f;
+                _currAxes[i] = next;
+                if (Mathf.Abs(next) >= 0.5f && Mathf.Abs(_prevAxes[i]) < 0.5f) anyDown = true;
+            }
+            AnyButtonDown = anyDown;
+        }
+
+        public static bool GetButton(string actionName, bool rewiredValue)
+        {
+            if (rewiredValue) return true;
+            if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
+            {
+                return _currButtons[idx];
+            }
+            return false;
+        }
+
+        public static bool GetButtonDown(string actionName, bool rewiredValue)
+        {
+            if (rewiredValue) return true;
+            if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
+            {
+                return _currButtons[idx] && !_prevButtons[idx];
+            }
+            return false;
+        }
+
+        public static bool GetButtonUp(string actionName, bool rewiredValue)
+        {
+            if (rewiredValue) return true;
+            if (!string.IsNullOrEmpty(actionName) && _buttonIndex.TryGetValue(actionName, out int idx))
+            {
+                return !_currButtons[idx] && _prevButtons[idx];
+            }
+            return false;
+        }
+
+        public static float GetAxis(string actionName, float rewiredValue)
+        {
+            if (!string.IsNullOrEmpty(actionName) && _axisIndex.TryGetValue(actionName, out int idx))
+            {
+                float local = _currAxes[idx];
+                if (Mathf.Abs(local) >= Mathf.Abs(rewiredValue)) return local;
+            }
+            return rewiredValue;
+        }
+
+        public static float GetAxisRaw(string actionName, float rewiredValue)
+        {
+            return GetAxis(actionName, rewiredValue);
+        }
+    }
+
+    [DefaultExecutionOrder(-1000)]
     public class CrowCountryTouchControls : MonoBehaviour
     {
         public enum TouchVisibilityMode { Auto = 0, Always = 1, Off = 2 }
@@ -357,14 +461,11 @@ namespace PaisCoronario.AndroidPort
             return false;
         }
 
-        private void OnInputSourceUpdate()
-        {
-            if (_customController == null)
-            {
-                ResolveCustomController();
-                if (_customController == null) return;
-            }
+        private readonly bool[] _frameButtons = new bool[15];
+        private readonly float[] _frameAxes = new float[6];
 
+        private void SampleCombinedInput()
+        {
             int pButtons = 0;
             float pLX = 0f, pLY = 0f, pRX = 0f, pRY = 0f, pHX = 0f, pHY = 0f, pL2 = 0f, pR2 = 0f;
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -385,6 +486,18 @@ namespace PaisCoronario.AndroidPort
                 catch (Exception) { }
             }
 #endif
+            // Secondary Unity joystick fallback (0=A, 1=B, 2=X, 3=Y, 4=L1, 5=R1, 6=SELECT, 7=START, 8=L3, 9=R3)
+            bool jA = Input.GetKey(KeyCode.JoystickButton0);
+            bool jB = Input.GetKey(KeyCode.JoystickButton1);
+            bool jX = Input.GetKey(KeyCode.JoystickButton2);
+            bool jY = Input.GetKey(KeyCode.JoystickButton3);
+            bool jL1 = Input.GetKey(KeyCode.JoystickButton4);
+            bool jR1 = Input.GetKey(KeyCode.JoystickButton5);
+            bool jSelect = Input.GetKey(KeyCode.JoystickButton6);
+            bool jStart = Input.GetKey(KeyCode.JoystickButton7);
+            bool jL3 = Input.GetKey(KeyCode.JoystickButton8);
+            bool jR3 = Input.GetKey(KeyCode.JoystickButton9);
+
             float lx = ApplyDeadzone(pLX);
             float ly = ApplyDeadzone(-pLY);
             float rx = ApplyDeadzone(pRX);
@@ -403,42 +516,65 @@ namespace PaisCoronario.AndroidPort
             if ((pButtons & BIT_DPAD_UP) != 0) dy = 1f;
             else if ((pButtons & BIT_DPAD_DOWN) != 0) dy = -1f;
 
-            bool bL1 = (pButtons & BIT_L1) != 0;
-            bool bR1 = (pButtons & BIT_R1) != 0;
+            // Fall back DPAD to LX/LY when D-pad is neutral so left stick and touch stick also navigate menus
+            if (Mathf.Approximately(dx, 0f)) dx = lx;
+            if (Mathf.Approximately(dy, 0f)) dy = ly;
+
+            bool bL1 = (pButtons & BIT_L1) != 0 || jL1;
+            bool bR1 = (pButtons & BIT_R1) != 0 || jR1;
             bool bL2 = (pButtons & BIT_L2) != 0 || pL2 > 0.35f;
             bool bR2 = (pButtons & BIT_R2) != 0 || pR2 > 0.35f;
-            bool bX = (pButtons & BIT_X) != 0;
+            bool bX = (pButtons & BIT_X) != 0 || jX;
+
+            _frameAxes[0] = lx;
+            _frameAxes[1] = ly;
+            _frameAxes[2] = rx;
+            _frameAxes[3] = ry;
+            _frameAxes[4] = dx;
+            _frameAxes[5] = dy;
+
+            _frameButtons[0] = (pButtons & BIT_Y) != 0 || jY || IsTouchActionHeld(0);          // Up Button
+            _frameButtons[1] = (pButtons & BIT_A) != 0 || jA || IsTouchActionHeld(2);          // Down Button
+            _frameButtons[2] = bX || IsTouchActionHeld(3);                                     // Left Button
+            _frameButtons[3] = (pButtons & BIT_B) != 0 || jB || IsTouchActionHeld(4);          // Right Button
+            _frameButtons[4] = (pButtons & BIT_START) != 0 || jStart || IsTouchActionHeld(5);  // Start Button
+            _frameButtons[5] = (pButtons & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);// Middle Button
+            _frameButtons[6] = bR1 || IsTouchActionHeld(7);                                    // R Button
+            _frameButtons[7] = bL1 || IsTouchActionHeld(8);                                    // L Button
+            _frameButtons[8] = bR2 || IsTouchActionHeld(9);                                    // R2 Button
+            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                   // L2 Button
+            _frameButtons[10] = (pButtons & BIT_L3) != 0 || jL3;                               // L3
+            _frameButtons[11] = (pButtons & BIT_R3) != 0 || jR3;                               // R3
+            _frameButtons[12] = bR1 || bR2 || IsTouchActionHeld(20);                           // Combat Shoot
+            _frameButtons[13] = bL1 || bL2 || IsTouchActionHeld(21);                           // Combat Raise
+            _frameButtons[14] = bX || IsTouchActionHeld(22);                                   // Combat Reload
+        }
+
+        private void OnInputSourceUpdate()
+        {
+            if (_customController == null)
+            {
+                ResolveCustomController();
+                if (_customController == null) return;
+            }
 
             try
             {
                 if (_setAxisValueMethod != null)
                 {
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 0, lx });
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 1, ly });
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 2, rx });
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 3, ry });
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 4, dx });
-                    _setAxisValueMethod.Invoke(_customController, new object[] { 5, dy });
+                    for (int i = 0; i < _frameAxes.Length; i++)
+                    {
+                        _setAxisValueMethod.Invoke(_customController, new object[] { i, _frameAxes[i] });
+                    }
                 }
 
                 if (_setButtonValueMethod != null)
                 {
                     // Button indices match RewiredAndroidSceneProcessor.ButtonActionIds
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 0, (pButtons & BIT_Y) != 0 || IsTouchActionHeld(0) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 1, (pButtons & BIT_A) != 0 || IsTouchActionHeld(2) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 2, bX || IsTouchActionHeld(3) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 3, (pButtons & BIT_B) != 0 || IsTouchActionHeld(4) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 4, (pButtons & BIT_START) != 0 || IsTouchActionHeld(5) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 5, (pButtons & BIT_SELECT) != 0 || IsTouchActionHeld(6) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 6, bR1 || IsTouchActionHeld(7) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 7, bL1 || IsTouchActionHeld(8) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 8, bR2 || IsTouchActionHeld(9) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 9, bL2 || IsTouchActionHeld(10) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 10, (pButtons & BIT_L3) != 0 });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 11, (pButtons & BIT_R3) != 0 });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 12, bR1 || bR2 || IsTouchActionHeld(20) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 13, bL1 || bL2 || IsTouchActionHeld(21) });
-                    _setButtonValueMethod.Invoke(_customController, new object[] { 14, bX || IsTouchActionHeld(22) });
+                    for (int i = 0; i < _frameButtons.Length; i++)
+                    {
+                        _setButtonValueMethod.Invoke(_customController, new object[] { i, _frameButtons[i] });
+                    }
                 }
             }
             catch (Exception) { }
@@ -508,6 +644,8 @@ namespace PaisCoronario.AndroidPort
             }
 
             ProcessTouches();
+            SampleCombinedInput();
+            AndroidInputBridge.UpdateFrame(_frameButtons, _frameAxes);
         }
 
         private void ProcessTouches()

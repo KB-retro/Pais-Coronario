@@ -84,7 +84,8 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     private static int bitParaTecla(int keyCode) {
         switch (keyCode) {
-            case KeyEvent.KEYCODE_BUTTON_A: return BIT_A;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_DPAD_CENTER: return BIT_A;
             case KeyEvent.KEYCODE_BUTTON_B: return BIT_B;
             case KeyEvent.KEYCODE_BUTTON_X: return BIT_X;
             case KeyEvent.KEYCODE_BUTTON_Y: return BIT_Y;
@@ -108,6 +109,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         resetPadState();
+        padActivo = Estilo.hayMando();
         Estilo.pantallaCompleta(this);
         construirMenuRapido();
         Logros.oyente = id -> runOnUiThread(() -> mostrarLogro(id));
@@ -272,8 +274,12 @@ public class JuegoActivity extends UnityPlayerActivity {
         if (esMando) {
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
             float ly = event.getAxisValue(MotionEvent.AXIS_Y);
-            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
-            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
+            float rxZ = event.getAxisValue(MotionEvent.AXIS_Z);
+            float rxX = event.getAxisValue(MotionEvent.AXIS_RX);
+            float rx = Math.abs(rxX) > Math.abs(rxZ) ? rxX : rxZ;
+            float ryZ = event.getAxisValue(MotionEvent.AXIS_RZ);
+            float ryY = event.getAxisValue(MotionEvent.AXIS_RY);
+            float ry = Math.abs(ryY) > Math.abs(ryZ) ? ryY : ryZ;
             float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
             float l2 = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));

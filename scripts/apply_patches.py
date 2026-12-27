@@ -414,6 +414,134 @@ def main():
     if rewired_patched:
         print(f"Configured Rewired Android UnityInputSource in {rewired_patched} scenes/prefabs.")
 
+    # 10. Patch Rewired InputManager platform detection, joystick count actions,
+    #     KeyboardOrControllerCheck, and all 12 PlayMaker input actions for direct AndroidInputBridge.
+    rewired_im_path = os.path.join(assets, "Plugins", "Assembly-CSharp-firstpass", "Rewired", "InputManager.cs")
+    if os.path.isfile(rewired_im_path):
+        with open(rewired_im_path, "r", encoding="utf-8") as f:
+            im_txt = f.read()
+        if "PAIS_CORONARIO_REWIRED_PLATFORM" not in im_txt:
+            new_im = "// PAIS_CORONARIO_REWIRED_PLATFORM\n" + im_txt.replace(
+                "platform = Platform.Windows;",
+                "#if UNITY_ANDROID\n\t\t\tplatform = Platform.Android;\n\t\t\tscriptingBackend = ScriptingBackend.IL2CPP;\n#else\n\t\t\tplatform = Platform.Windows;\n#endif",
+                1,
+            )
+            if new_im != "// PAIS_CORONARIO_REWIRED_PLATFORM\n" + im_txt:
+                with open(rewired_im_path, "w", encoding="utf-8") as f:
+                    f.write(new_im)
+                print("Patched Rewired/InputManager.cs for Platform.Android.")
+
+    rw_joy_cnt_path = os.path.join(
+        assets, "Plugins", "Assembly-CSharp-firstpass", "Rewired", "Integration", "PlayMaker", "RewiredGetJoystickCount.cs"
+    )
+    if os.path.isfile(rw_joy_cnt_path):
+        with open(rw_joy_cnt_path, "r", encoding="utf-8") as f:
+            jc_txt = f.read()
+        if "PAIS_CORONARIO_JOYSTICK_COUNT" not in jc_txt:
+            target = "UpdateStoreValue(ReInput.controllers.joystickCount);"
+            repl = (
+                "#if UNITY_ANDROID\n"
+                "\t\t\tUpdateStoreValue(UnityEngine.Mathf.Max(1, ReInput.isReady ? ReInput.controllers.joystickCount : 0));\n"
+                "#else\n"
+                "\t\t\tUpdateStoreValue(ReInput.controllers.joystickCount);\n"
+                "#endif"
+            )
+            if target in jc_txt:
+                with open(rw_joy_cnt_path, "w", encoding="utf-8") as f:
+                    f.write("// PAIS_CORONARIO_JOYSTICK_COUNT\n" + jc_txt.replace(target, repl, 1))
+                print("Patched RewiredGetJoystickCount.cs for Android.")
+
+    koc_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "KeyboardOrControllerCheck.cs")
+    if os.path.isfile(koc_path):
+        with open(koc_path, "r", encoding="utf-8") as f:
+            koc_txt = f.read()
+        if "PAIS_CORONARIO_ANDROID_CONTROLLER" not in koc_txt:
+            new_koc = koc_txt
+            new_koc = new_koc.replace(
+                "public static bool isKeyboard = true;",
+                "#if UNITY_ANDROID\n\t\tpublic static bool isKeyboard = false;\n#else\n\t\tpublic static bool isKeyboard = true;\n#endif",
+                1,
+            )
+            new_koc = re.sub(
+                r"(if\s*\(\s*ReInput\.players\.GetPlayer\(0\)\.GetAnyButtonDown\(\)\s*\|\|\s*ReInput\.players\.GetPlayer\(0\)\.GetAnyNegativeButtonDown\(\)\s*\))",
+                r"if (PaisCoronario.AndroidPort.AndroidInputBridge.AnyButtonDown || (ReInput.isReady && (ReInput.players.GetPlayer(0).GetAnyButtonDown() || ReInput.players.GetPlayer(0).GetAnyNegativeButtonDown())))",
+                new_koc,
+                count=1,
+            )
+            new_koc = re.sub(
+                r"(else\s+if\s*\(\s*Input\.anyKeyDown\s*&&\s*CrowCountryKeyMap\.currentMap\.GetAnyKeyDown\(\)\s*\)\s*\{\s*isKeyboard\s*=\s*true;\s*\})",
+                r"#if !UNITY_ANDROID\n\t\t\t\1\n#endif",
+                new_koc,
+                count=1,
+            )
+            if new_koc != koc_txt:
+                with open(koc_path, "w", encoding="utf-8") as f:
+                    f.write("// PAIS_CORONARIO_ANDROID_CONTROLLER\n" + new_koc)
+                print("Patched KeyboardOrControllerCheck.cs for Android.")
+
+    pm_actions_dir = os.path.join(assets, "Scripts", "Assembly-CSharp", "HutongGames", "PlayMaker", "Actions")
+    input_bridge_files = (
+        "GetButton.cs",
+        "GetButtonDown.cs",
+        "GetButtonUp.cs",
+        "GetAxis.cs",
+        "GetAxisVector.cs",
+        "AxisEvent.cs",
+        "AxisEventExtended.cs",
+        "AxisEndedEvent.cs",
+        "AxisRawEvent.cs",
+        "PolarDirectionEvent.cs",
+        "InputLook.cs",
+        "RigidbodyTranslatePositionAuto.cs",
+        "GetConnectedJoystickNumber.cs",
+    )
+    bridge_subs = (
+        (
+            re.compile(r"ReInput\.players\.GetPlayer\(0\)\.GetButton\(([^()]+)\)"),
+            r"PaisCoronario.AndroidPort.AndroidInputBridge.GetButton(\1, ReInput.isReady && ReInput.players.GetPlayer(0).GetButton(\1))",
+        ),
+        (
+            re.compile(r"ReInput\.players\.GetPlayer\(0\)\.GetButtonDown\(([^()]+)\)"),
+            r"PaisCoronario.AndroidPort.AndroidInputBridge.GetButtonDown(\1, ReInput.isReady && ReInput.players.GetPlayer(0).GetButtonDown(\1))",
+        ),
+        (
+            re.compile(r"ReInput\.players\.GetPlayer\(0\)\.GetButtonUp\(([^()]+)\)"),
+            r"PaisCoronario.AndroidPort.AndroidInputBridge.GetButtonUp(\1, ReInput.isReady && ReInput.players.GetPlayer(0).GetButtonUp(\1))",
+        ),
+        (
+            re.compile(r"ReInput\.players\.GetPlayer\(0\)\.GetAxis\(([^()]+)\)"),
+            r"PaisCoronario.AndroidPort.AndroidInputBridge.GetAxis(\1, ReInput.isReady ? ReInput.players.GetPlayer(0).GetAxis(\1) : 0f)",
+        ),
+        (
+            re.compile(r"ReInput\.players\.GetPlayer\(0\)\.GetAxisRaw\(([^()]+)\)"),
+            r"PaisCoronario.AndroidPort.AndroidInputBridge.GetAxisRaw(\1, ReInput.isReady ? ReInput.players.GetPlayer(0).GetAxisRaw(\1) : 0f)",
+        ),
+    )
+    patched_actions = 0
+    for fname in input_bridge_files:
+        fpath = os.path.join(pm_actions_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        with open(fpath, "r", encoding="utf-8") as f:
+            atxt = f.read()
+        if "PAIS_CORONARIO_INPUT_BRIDGE" in atxt:
+            continue
+        new_atxt = atxt
+        if fname == "GetConnectedJoystickNumber.cs":
+            new_atxt = new_atxt.replace(
+                "ReInput.players.GetPlayer(0).controllers.joystickCount",
+                "UnityEngine.Mathf.Max(1, ReInput.isReady ? ReInput.players.GetPlayer(0).controllers.joystickCount : 0)",
+            )
+        else:
+            for pat, repl in bridge_subs:
+                new_atxt = pat.sub(repl, new_atxt)
+        if new_atxt != atxt:
+            with open(fpath, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_INPUT_BRIDGE\n" + new_atxt)
+            patched_actions += 1
+    if patched_actions:
+        print(f"Patched {patched_actions} PlayMaker input actions with AndroidInputBridge.")
+
     print("Patches applied idempotently to", proj)
 
 
