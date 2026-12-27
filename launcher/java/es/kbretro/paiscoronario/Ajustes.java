@@ -69,7 +69,27 @@ final class Ajustes {
             verCode = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
         } catch (Exception ignored) {}
         File obbDir = c.getObbDir();
-        return new File(obbDir, "main." + verCode + "." + c.getPackageName() + ".obb");
+        String pkg = c.getPackageName();
+        File expected = new File(obbDir, "main." + verCode + "." + pkg + ".obb");
+        if (!expected.isFile() || expected.length() <= 1024L) {
+            // Al actualizar la APK cambia versionCode: migrar el OBB anterior al nuevo nombre sin pedir el ZIP de nuevo.
+            if (obbDir != null && obbDir.isDirectory()) {
+                File[] files = obbDir.listFiles();
+                if (files != null) {
+                    String prefix = "main.";
+                    String suffix = "." + pkg + ".obb";
+                    for (File f : files) {
+                        String n = f.getName();
+                        if (f.isFile() && f.length() > 1024L && n.startsWith(prefix) && n.endsWith(suffix) && !f.equals(expected)) {
+                            if (f.renameTo(expected)) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return expected;
     }
 
     static boolean datosImportados(Context c) {

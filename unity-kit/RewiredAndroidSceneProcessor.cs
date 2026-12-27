@@ -212,7 +212,7 @@ namespace UnityAndroidPortingKit
                 }
             }
 
-            // Attach AndroidPad to Player0 (id == 1 or name == "Player0")
+            // Attach AndroidPad to Player0 (any non-System player, e.g. id=0, id=1, "Player0", "Player")
             var playersField = udType.GetField("players", anyInst);
             var players = playersField != null ? playersField.GetValue(userData) as IList : null;
             bool attached = false;
@@ -225,7 +225,7 @@ namespace UnityAndroidPortingKit
                     var peType = pe.GetType();
                     string pname = peType.GetProperty("name", anyInst)?.GetValue(pe, null) as string;
                     int pid = Convert.ToInt32(peType.GetProperty("id", anyInst)?.GetValue(pe, null) ?? -1);
-                    if (pname != "Player0" && pid != 1) continue;
+                    if (string.Equals(pname, "System", StringComparison.OrdinalIgnoreCase) || pid == 9999999) continue;
 
                     var startCcs = peType.GetProperty("startingCustomControllers", anyInst)?.GetValue(pe, null) as IList;
                     if (startCcs != null)

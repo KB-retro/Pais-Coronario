@@ -116,11 +116,15 @@ public final class OpcionesActivity extends Activity {
                 lpl.topMargin = Estilo.dp(this, 6);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
-                String src = Ajustes.dataSource(c);
-                String estadoDatos = Ajustes.datosImportados(c)
-                        ? ("Importados desde " + ("zip".equals(src) ? "archivo ZIP" : "carpeta PC"))
-                        : "Todavía no se han importado los datos de PC.";
-                nota("Datos de PC: " + estadoDatos);
+                Button btnImportar = Estilo.boton(this, "📁  Importar datos de PC (.zip / carpeta)", false);
+                btnImportar.setOnClickListener(v -> {
+                    startActivity(new android.content.Intent(this, LanzadorActivity.class)
+                            .putExtra("importar_datos", true));
+                    finish();
+                });
+                LinearLayout.LayoutParams lpi = new LinearLayout.LayoutParams(-1, -2);
+                lpi.bottomMargin = Estilo.dp(this, 6);
+                filas.addView(btnImportar, lpi);
                 restablecer();
                 break;
 
@@ -165,7 +169,6 @@ public final class OpcionesActivity extends Activity {
                 fila("Velocidad del juego",
                         new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" },
                         new PrefValor(c, PrefValor.CHEAT_SPEED));
-                nota("Trucos inspirados en Ferrari-Chic y las ventajas desbloqueables de Steam. Puedes ajustarlos también en vivo desde el Menú Rápido (Botón Atrás).");
                 restablecer();
                 break;
 

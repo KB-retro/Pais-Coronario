@@ -116,11 +116,11 @@ namespace PaisCoronario.AndroidPort
                     current = rtFxaa;
                 }
 
-                // 3. AMD FSR 1.0 EASU (upscale to native dest size)
+                // 3. AMD FSR 1.0 EASU (upscale to target viewport size)
                 if (needEasu)
                 {
-                    int outW = dest != null ? dest.width : Screen.width;
-                    int outH = dest != null ? dest.height : Screen.height;
+                    int outW = dest != null ? dest.width : src.width;
+                    int outH = dest != null ? dest.height : src.height;
                     rtEasu = RenderTexture.GetTemporary(outW, outH, 0, src.format);
                     rtEasu.filterMode = FilterMode.Bilinear;
                     Graphics.Blit(current, rtEasu, _fsrMat, 0);

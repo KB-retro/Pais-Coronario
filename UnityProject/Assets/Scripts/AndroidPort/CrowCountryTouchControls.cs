@@ -221,6 +221,38 @@ namespace PaisCoronario.AndroidPort
                 }
             }
 
+            if (_customController == null)
+            {
+                // Check ReInput.controllers.CustomControllers and attach to Player0 if found
+                var reCtrls = _reInputType.GetProperty("controllers", BindingFlags.Public | BindingFlags.Static)?.GetValue(null, null);
+                var reCustomList = reCtrls?.GetType().GetProperty("CustomControllers", BindingFlags.Public | BindingFlags.Instance)?.GetValue(reCtrls, null) as System.Collections.IList;
+                if (reCustomList != null && reCustomList.Count > 0)
+                {
+                    object found = reCustomList[0];
+                    var tagProp = ccType.GetProperty("tag", BindingFlags.Public | BindingFlags.Instance);
+                    var nameProp = ccType.GetProperty("name", BindingFlags.Public | BindingFlags.Instance);
+                    for (int i = 0; i < reCustomList.Count; i++)
+                    {
+                        object cc = reCustomList[i];
+                        if (cc == null) continue;
+                        string tag = tagProp != null ? tagProp.GetValue(cc, null) as string : null;
+                        string cname = nameProp != null ? nameProp.GetValue(cc, null) as string : null;
+                        if (tag == CustomControllerTag || cname == CustomControllerTag)
+                        {
+                            found = cc;
+                            break;
+                        }
+                    }
+                    var ctrlBaseType = Type.GetType("Rewired.Controller, Rewired_Core");
+                    var addMethod = ctrlBaseType != null ? controllers.GetType().GetMethod("AddController", new[] { ctrlBaseType, typeof(bool) }) : null;
+                    if (found != null && addMethod != null)
+                    {
+                        addMethod.Invoke(controllers, new[] { found, true });
+                        _customController = found;
+                    }
+                }
+            }
+
             if (_customController != null)
             {
                 _setAxisValueMethod = ccType.GetMethod("SetAxisValue", new[] { typeof(int), typeof(float) });
@@ -269,6 +301,18 @@ namespace PaisCoronario.AndroidPort
                 object reControllers = reControllersProp != null ? reControllersProp.GetValue(null, null) : null;
                 if (reControllers != null)
                 {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    // Disable global Keyboard controller on Android so Crow Country never falls back to Keyboard prompts
+                    var kbObj = reControllers.GetType().GetProperty("Keyboard", BindingFlags.Public | BindingFlags.Instance)?.GetValue(reControllers, null);
+                    if (kbObj != null)
+                    {
+                        var kbEnabled = kbObj.GetType().GetProperty("enabled", BindingFlags.Public | BindingFlags.Instance);
+                        if (kbEnabled != null && kbEnabled.CanWrite && (bool)kbEnabled.GetValue(kbObj, null))
+                        {
+                            kbEnabled.SetValue(kbObj, false, null);
+                        }
+                    }
+#endif
                     var joysticksProp = reControllers.GetType().GetProperty("Joysticks", BindingFlags.Public | BindingFlags.Instance);
                     var joysticks = joysticksProp != null ? joysticksProp.GetValue(reControllers, null) as System.Collections.IList : null;
                     if (joysticks != null && joysticks.Count > 0)

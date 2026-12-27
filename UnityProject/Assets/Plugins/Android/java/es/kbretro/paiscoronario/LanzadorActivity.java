@@ -49,20 +49,116 @@ public final class LanzadorActivity extends Activity {
     private static final int REQ_DIR = 1002;
     private static final String[] ICONOS = {
         "icono_jugar", "icono_opciones", "icono_graficos",
-        "icono_backup", "icono_importar", "icono_salir"
+        "icono_backup", "icono_salir"
     };
     private static final String[] NOMBRES = {
         "Jugar", "Opciones", "Calidad gráfica",
-        "Backup de partidas", "Importar datos PC", "Salir"
+        "Backup de partidas", "Salir"
     };
 
     private TextView estado;
     private final ImageButton[] botones = new ImageButton[ICONOS.length];
     private ImageView fondo;
+    private FondoAnimadoView fondoAnimado;
     private boolean esCuadrado;
     private boolean jugarTrasImportar;
     private volatile boolean importando;
     private static int ultimo;
+
+    private static final class FondoAnimadoView extends View {
+        private final boolean cuadrado;
+        private final android.graphics.Paint pGlow = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint pNoria = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint pCuervo = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path pathCuervo = new android.graphics.Path();
+        private final long inicioMs = SystemClock.uptimeMillis();
+
+        FondoAnimadoView(android.content.Context ctx, boolean cuadrado) {
+            super(ctx);
+            this.cuadrado = cuadrado;
+            pNoria.setStyle(android.graphics.Paint.Style.STROKE);
+            pCuervo.setStyle(android.graphics.Paint.Style.STROKE);
+            pCuervo.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            super.onDraw(c);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float t = (SystemClock.uptimeMillis() - inicioMs) / 1000f;
+
+            // 1. Noria girando al fondo
+            float nx = w * (cuadrado ? 0.21f : 0.17f);
+            float ny = h * (cuadrado ? 0.27f : 0.26f);
+            float nr = Math.min(w, h) * (cuadrado ? 0.145f : 0.16f);
+            float ang = t * 0.22f;
+
+            pNoria.setColor(Color.argb(65, 255, 195, 110));
+            pNoria.setStrokeWidth(Math.max(2f, nr * 0.035f));
+            c.drawCircle(nx, ny, nr, pNoria);
+            pNoria.setStrokeWidth(Math.max(1.2f, nr * 0.02f));
+            c.drawCircle(nx, ny, nr * 0.72f, pNoria);
+
+            int radios = 10;
+            for (int i = 0; i < radios; i++) {
+                float a = ang + (float) (i * (Math.PI * 2.0 / radios));
+                float cx = nx + (float) Math.cos(a) * nr;
+                float cy = ny + (float) Math.sin(a) * nr;
+                pNoria.setColor(Color.argb(48, 240, 175, 95));
+                c.drawLine(nx, ny, cx, cy, pNoria);
+
+                pNoria.setColor(Color.argb(95, 255, 180, 75));
+                c.drawCircle(cx, cy, Math.max(2.5f, nr * 0.045f), pNoria);
+            }
+
+            // 2. Lámparas de fuego parpadeando (izquierda y derecha)
+            dibujarLampara(c, w * (cuadrado ? 0.15f : 0.12f), h * (cuadrado ? 0.56f : 0.54f), Math.min(w, h) * 0.085f, t, 0.0f);
+            dibujarLampara(c, w * (cuadrado ? 0.84f : 0.87f), h * (cuadrado ? 0.56f : 0.54f), Math.min(w, h) * 0.085f, t, 2.1f);
+            dibujarLampara(c, w * (cuadrado ? 0.42f : 0.39f), h * (cuadrado ? 0.46f : 0.45f), Math.min(w, h) * 0.055f, t, 4.3f);
+
+            // 3. Cuervos en el cielo agitando las alas
+            dibujarCuervo(c, w, h, t, 0.08f, 0.16f, 0.022f, 0.0f);
+            dibujarCuervo(c, w, h, t, 0.14f, 0.22f, 0.017f, 1.7f);
+            dibujarCuervo(c, w, h, t, 0.05f, 0.30f, 0.014f, 3.1f);
+            dibujarCuervo(c, w, h, t, 0.11f, 0.12f, 0.019f, 4.8f);
+
+            postInvalidateOnAnimation();
+        }
+
+        private void dibujarLampara(android.graphics.Canvas c, float x, float y, float baseR, float t, float fase) {
+            float parpadeo = 0.78f
+                    + 0.14f * (float) Math.sin(t * 7.3f + fase)
+                    + 0.08f * (float) Math.sin(t * 17.1f + fase * 1.9f);
+            float r = baseR * (0.92f + 0.12f * parpadeo);
+            int alpha = Math.max(30, Math.min(135, Math.round(95 * parpadeo)));
+            android.graphics.RadialGradient grad = new android.graphics.RadialGradient(
+                    x, y, r,
+                    new int[] { Color.argb(alpha, 255, 200, 90), Color.argb(alpha / 2, 240, 110, 30), Color.TRANSPARENT },
+                    new float[] { 0f, 0.45f, 1f },
+                    android.graphics.Shader.TileMode.CLAMP);
+            pGlow.setShader(grad);
+            c.drawCircle(x, y, r, pGlow);
+        }
+
+        private void dibujarCuervo(android.graphics.Canvas c, int w, int h, float t, float velX, float baseY, float esc, float fase) {
+            float progreso = ((t * velX + fase * 0.17f) % 1.24f) - 0.12f;
+            float cx = w * progreso;
+            float cy = h * baseY + (float) Math.sin(t * 1.3f + fase) * (h * 0.018f);
+            float wing = Math.min(w, h) * esc;
+            float flap = (float) Math.sin(t * 7.5f + fase * 2.3f) * wing * 0.65f;
+
+            pCuervo.setColor(Color.argb(185, 16, 18, 26));
+            pCuervo.setStrokeWidth(Math.max(2f, wing * 0.18f));
+            pathCuervo.reset();
+            pathCuervo.moveTo(cx - wing, cy - flap);
+            pathCuervo.quadTo(cx - wing * 0.45f, cy - wing * 0.35f - flap * 0.3f, cx, cy);
+            pathCuervo.quadTo(cx + wing * 0.45f, cy - wing * 0.35f - flap * 0.3f, cx + wing, cy - flap);
+            c.drawPath(pathCuervo, pCuervo);
+        }
+    }
 
     private static final class ConteoInputStream extends FilterInputStream {
         long leidos;
@@ -104,6 +200,9 @@ public final class LanzadorActivity extends Activity {
         int bgId = recurso(esCuadrado ? "fondo_cuadrado" : "fondo_panoramico");
         if (bgId != 0) fondo.setImageResource(bgId);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
+
+        fondoAnimado = new FondoAnimadoView(this, esCuadrado);
+        raiz.addView(fondoAnimado, new FrameLayout.LayoutParams(-1, -1));
 
         // Degradado inferior idéntico a Ferrari-Chic para resaltar iconos y etiqueta.
         View sombra = new View(this);
@@ -158,6 +257,7 @@ public final class LanzadorActivity extends Activity {
         abajo.setClipChildren(false);
         abajo.setClipToPadding(false);
 
+        if (ultimo >= NOMBRES.length) ultimo = 0;
         estado = Estilo.texto(this, NOMBRES[ultimo], 18, Estilo.TEXTO, true);
         estado.setShadowLayer(8, 0, 0, Estilo.CARMESI);
         estado.setGravity(Gravity.CENTER);
@@ -172,6 +272,10 @@ public final class LanzadorActivity extends Activity {
         setContentView(raiz);
         Estilo.pantallaCompleta(this);
         botones[ultimo].requestFocus();
+
+        if (getIntent().getBooleanExtra("importar_datos", false)) {
+            raiz.post(() -> mostrarDialogoImportar(false));
+        }
     }
 
     private int recurso(String nombre) {
@@ -192,9 +296,6 @@ public final class LanzadorActivity extends Activity {
                 break;
             case 3:
                 startActivity(new Intent(this, BackupActivity.class));
-                break;
-            case 4:
-                mostrarDialogoImportar(false);
                 break;
             default:
                 MusicaLanzador.parar();
@@ -629,7 +730,7 @@ public final class LanzadorActivity extends Activity {
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
-                                    : ("Crow Country importado" + (conBso ? " (con BSO)" : "")),
+                                    : ("Crow Country importado en OBB" + (conBso ? " (con BSO)" : "") + ". Ya puedes borrar el .zip."),
                             Toast.LENGTH_LONG).show();
                     if (lanzarDespues) {
                         MusicaLanzador.parar();
