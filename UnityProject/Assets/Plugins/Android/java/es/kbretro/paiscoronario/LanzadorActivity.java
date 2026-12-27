@@ -67,18 +67,33 @@ public final class LanzadorActivity extends Activity {
 
     private static final class FondoAnimadoView extends View {
         private final boolean cuadrado;
+        private final android.graphics.Bitmap bmpNoria;
+        private final android.graphics.Bitmap bmpCuervo1;
+        private final android.graphics.Bitmap bmpCuervo2;
+        private final android.graphics.Bitmap bmpFg;
+        private final int baseW;
+        private final int baseH;
+        private final android.graphics.Paint pBmp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
         private final android.graphics.Paint pGlow = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Paint pNoria = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Paint pCuervo = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path pathCuervo = new android.graphics.Path();
+        private final android.graphics.Matrix mtx = new android.graphics.Matrix();
+        private final android.graphics.RectF dstRect = new android.graphics.RectF();
         private final long inicioMs = SystemClock.uptimeMillis();
 
         FondoAnimadoView(android.content.Context ctx, boolean cuadrado) {
             super(ctx);
             this.cuadrado = cuadrado;
-            pNoria.setStyle(android.graphics.Paint.Style.STROKE);
-            pCuervo.setStyle(android.graphics.Paint.Style.STROKE);
-            pCuervo.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            this.baseW = 2000;
+            this.baseH = cuadrado ? 1500 : 1125;
+            this.bmpNoria = cargarBmp(ctx, "noria_rueda");
+            this.bmpCuervo1 = cargarBmp(ctx, "cuervo_1");
+            this.bmpCuervo2 = cargarBmp(ctx, "cuervo_2");
+            this.bmpFg = cargarBmp(ctx, cuadrado ? "fondo_cuadrado_fg" : "fondo_panoramico_fg");
+        }
+
+        private static android.graphics.Bitmap cargarBmp(android.content.Context ctx, String nombre) {
+            int id = ctx.getResources().getIdentifier(nombre, "drawable", ctx.getPackageName());
+            if (id == 0) return null;
+            return android.graphics.BitmapFactory.decodeResource(ctx.getResources(), id);
         }
 
         @Override
@@ -90,73 +105,83 @@ public final class LanzadorActivity extends Activity {
 
             float t = (SystemClock.uptimeMillis() - inicioMs) / 1000f;
 
-            // 1. Noria girando al fondo
-            float nx = w * (cuadrado ? 0.21f : 0.17f);
-            float ny = h * (cuadrado ? 0.27f : 0.26f);
-            float nr = Math.min(w, h) * (cuadrado ? 0.145f : 0.16f);
-            float ang = t * 0.22f;
+            // Transformación CENTER_CROP idéntica al ImageView de fondo
+            float scale = Math.max((float) w / baseW, (float) h / baseH);
+            float dw = baseW * scale;
+            float dh = baseH * scale;
+            float dx = (w - dw) * 0.5f;
+            float dy = (h - dh) * 0.5f;
 
-            pNoria.setColor(Color.argb(65, 255, 195, 110));
-            pNoria.setStrokeWidth(Math.max(2f, nr * 0.035f));
-            c.drawCircle(nx, ny, nr, pNoria);
-            pNoria.setStrokeWidth(Math.max(1.2f, nr * 0.02f));
-            c.drawCircle(nx, ny, nr * 0.72f, pNoria);
+            // 1. Rueda real de la noria girando sobre el eje de la torre en A
+            if (bmpNoria != null) {
+                float hubX = dx + dw * 0.610f;
+                float hubY = dy + dh * (cuadrado ? 0.408f : 0.278f);
+                float wheelSize = dh * (cuadrado ? 0.39f : 0.52f);
+                float ws = wheelSize / bmpNoria.getWidth();
 
-            int radios = 10;
-            for (int i = 0; i < radios; i++) {
-                float a = ang + (float) (i * (Math.PI * 2.0 / radios));
-                float cx = nx + (float) Math.cos(a) * nr;
-                float cy = ny + (float) Math.sin(a) * nr;
-                pNoria.setColor(Color.argb(48, 240, 175, 95));
-                c.drawLine(nx, ny, cx, cy, pNoria);
-
-                pNoria.setColor(Color.argb(95, 255, 180, 75));
-                c.drawCircle(cx, cy, Math.max(2.5f, nr * 0.045f), pNoria);
+                mtx.reset();
+                mtx.postTranslate(-bmpNoria.getWidth() * 0.5f, -bmpNoria.getHeight() * 0.5f);
+                mtx.postScale(ws, ws);
+                mtx.postRotate(t * 7.5f);
+                mtx.postTranslate(hubX, hubY);
+                pBmp.setAlpha(245);
+                c.drawBitmap(bmpNoria, mtx, pBmp);
             }
 
-            // 2. Lámparas de fuego parpadeando (izquierda y derecha)
-            dibujarLampara(c, w * (cuadrado ? 0.15f : 0.12f), h * (cuadrado ? 0.56f : 0.54f), Math.min(w, h) * 0.085f, t, 0.0f);
-            dibujarLampara(c, w * (cuadrado ? 0.84f : 0.87f), h * (cuadrado ? 0.56f : 0.54f), Math.min(w, h) * 0.085f, t, 2.1f);
-            dibujarLampara(c, w * (cuadrado ? 0.42f : 0.39f), h * (cuadrado ? 0.46f : 0.45f), Math.min(w, h) * 0.055f, t, 4.3f);
+            // 2. Cuervos reales agitando las alas en el cielo (detrás de la capa delantera)
+            dibujarCuervo(c, dx, dy, dw, dh, t, 0.055f, cuadrado ? 0.23f : 0.19f, 0.055f, 0.0f, true);
+            dibujarCuervo(c, dx, dy, dw, dh, t, 0.042f, cuadrado ? 0.31f : 0.27f, 0.042f, 2.3f, false);
+            dibujarCuervo(c, dx, dy, dw, dh, t, 0.068f, cuadrado ? 0.18f : 0.14f, 0.036f, 4.1f, true);
 
-            // 3. Cuervos en el cielo agitando las alas
-            dibujarCuervo(c, w, h, t, 0.08f, 0.16f, 0.022f, 0.0f);
-            dibujarCuervo(c, w, h, t, 0.14f, 0.22f, 0.017f, 1.7f);
-            dibujarCuervo(c, w, h, t, 0.05f, 0.30f, 0.014f, 3.1f);
-            dibujarCuervo(c, w, h, t, 0.11f, 0.12f, 0.019f, 4.8f);
+            // 3. Capa delantera (Mara, taquilla, estatua, árboles y logo CROW COUNTRY)
+            if (bmpFg != null) {
+                dstRect.set(dx, dy, dx + dw, dy + dh);
+                pBmp.setAlpha(255);
+                c.drawBitmap(bmpFg, null, dstRect, pBmp);
+            }
+
+            // 4. Lámparas de fuego reales parpadeando
+            float rLamp = Math.min(dw, dh) * 0.055f;
+            dibujarLampara(c, dx + dw * (cuadrado ? 0.118f : 0.123f), dy + dh * (cuadrado ? 0.548f : 0.538f), rLamp, t, 0.0f);
+            dibujarLampara(c, dx + dw * (cuadrado ? 0.228f : 0.236f), dy + dh * (cuadrado ? 0.542f : 0.535f), rLamp, t, 1.9f);
+            dibujarLampara(c, dx + dw * 0.391f, dy + dh * (cuadrado ? 0.558f : 0.548f), rLamp * 0.72f, t, 3.7f);
 
             postInvalidateOnAnimation();
         }
 
         private void dibujarLampara(android.graphics.Canvas c, float x, float y, float baseR, float t, float fase) {
-            float parpadeo = 0.78f
-                    + 0.14f * (float) Math.sin(t * 7.3f + fase)
-                    + 0.08f * (float) Math.sin(t * 17.1f + fase * 1.9f);
-            float r = baseR * (0.92f + 0.12f * parpadeo);
-            int alpha = Math.max(30, Math.min(135, Math.round(95 * parpadeo)));
+            float parpadeo = 0.76f
+                    + 0.15f * (float) Math.sin(t * 8.1f + fase)
+                    + 0.09f * (float) Math.sin(t * 19.3f + fase * 1.7f);
+            float r = baseR * (0.90f + 0.14f * parpadeo);
+            int alpha = Math.max(35, Math.min(130, Math.round(92 * parpadeo)));
             android.graphics.RadialGradient grad = new android.graphics.RadialGradient(
                     x, y, r,
-                    new int[] { Color.argb(alpha, 255, 200, 90), Color.argb(alpha / 2, 240, 110, 30), Color.TRANSPARENT },
+                    new int[] { Color.argb(alpha, 255, 205, 95), Color.argb(alpha / 2, 240, 115, 30), Color.TRANSPARENT },
                     new float[] { 0f, 0.45f, 1f },
                     android.graphics.Shader.TileMode.CLAMP);
             pGlow.setShader(grad);
             c.drawCircle(x, y, r, pGlow);
         }
 
-        private void dibujarCuervo(android.graphics.Canvas c, int w, int h, float t, float velX, float baseY, float esc, float fase) {
-            float progreso = ((t * velX + fase * 0.17f) % 1.24f) - 0.12f;
-            float cx = w * progreso;
-            float cy = h * baseY + (float) Math.sin(t * 1.3f + fase) * (h * 0.018f);
-            float wing = Math.min(w, h) * esc;
-            float flap = (float) Math.sin(t * 7.5f + fase * 2.3f) * wing * 0.65f;
+        private void dibujarCuervo(android.graphics.Canvas c, float dx, float dy, float dw, float dh,
+                                   float t, float velX, float baseY, float esc, float fase, boolean izqADer) {
+            if (bmpCuervo1 == null && bmpCuervo2 == null) return;
+            float prog = ((t * velX + fase * 0.19f) % 1.24f) - 0.12f;
+            float cx = dx + dw * (izqADer ? prog : (1f - prog));
+            float cy = dy + dh * (baseY + (float) Math.sin(t * 1.4f + fase) * 0.018f);
+            boolean flapUp = Math.sin(t * 9.0f + fase * 2.1f) > 0.0;
+            android.graphics.Bitmap bmp = flapUp ? (bmpCuervo1 != null ? bmpCuervo1 : bmpCuervo2) : (bmpCuervo2 != null ? bmpCuervo2 : bmpCuervo1);
+            float size = dh * esc;
+            float s = size / bmp.getWidth();
 
-            pCuervo.setColor(Color.argb(185, 16, 18, 26));
-            pCuervo.setStrokeWidth(Math.max(2f, wing * 0.18f));
-            pathCuervo.reset();
-            pathCuervo.moveTo(cx - wing, cy - flap);
-            pathCuervo.quadTo(cx - wing * 0.45f, cy - wing * 0.35f - flap * 0.3f, cx, cy);
-            pathCuervo.quadTo(cx + wing * 0.45f, cy - wing * 0.35f - flap * 0.3f, cx + wing, cy - flap);
-            c.drawPath(pathCuervo, pCuervo);
+            mtx.reset();
+            mtx.postTranslate(-bmp.getWidth() * 0.5f, -bmp.getHeight() * 0.5f);
+            mtx.postScale(izqADer ? -s : s, s);
+            mtx.postRotate((float) Math.sin(t * 2.2f + fase) * 5f);
+            mtx.postTranslate(cx, cy);
+            pBmp.setAlpha(230);
+            c.drawBitmap(bmp, mtx, pBmp);
         }
     }
 
