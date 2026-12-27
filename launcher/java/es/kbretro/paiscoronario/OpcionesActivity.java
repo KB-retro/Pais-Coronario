@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -13,7 +15,6 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** Opciones por secciones (Juego, Imagen, Controles, Trucos, Créditos) estilo Ferrari-Chic.
@@ -25,7 +26,16 @@ public final class OpcionesActivity extends Activity {
 
     private int seccion;
     private LinearLayout pestanas, filas;
+    private Estilo.SmoothScrollView desplazar;
+    private TextView aviso;
     private ImageView fondo;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable ocultarAviso = () -> {
+        if (aviso != null) {
+            aviso.animate().alpha(0f).setDuration(220)
+                    .withEndAction(() -> aviso.setVisibility(View.GONE)).start();
+        }
+    };
 
     private interface Valor {
         int leer();
@@ -59,22 +69,25 @@ public final class OpcionesActivity extends Activity {
         pestanas.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 4));
         panel.addView(pestanas);
 
-        ScrollView desplazar = new ScrollView(this);
-        desplazar.setFocusable(false);
-        desplazar.setClipChildren(false);
-        desplazar.setClipToPadding(false);
+        desplazar = new Estilo.SmoothScrollView(this);
         filas = new LinearLayout(this);
         filas.setOrientation(LinearLayout.VERTICAL);
         filas.setClipChildren(false);
         filas.setClipToPadding(false);
         int fp = Estilo.dp(this, 10);
-        filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 6));
+        filas.setPadding(fp, Estilo.dp(this, 8), fp, Estilo.dp(this, 10));
         desplazar.addView(filas);
 
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
         lpd.topMargin = Estilo.dp(this, 8);
         lpd.bottomMargin = Estilo.dp(this, 6);
         panel.addView(desplazar, lpd);
+
+        aviso = Estilo.avisoBanner(this, "");
+        aviso.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lpa = new LinearLayout.LayoutParams(-1, -2);
+        lpa.bottomMargin = Estilo.dp(this, 6);
+        panel.addView(aviso, lpa);
 
         TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TEXTO, false);
         ayuda.setGravity(Gravity.CENTER);
@@ -93,7 +106,44 @@ public final class OpcionesActivity extends Activity {
         mostrar();
     }
 
+    private void mostrarAviso(String msg) {
+        if (aviso == null) return;
+        uiHandler.removeCallbacks(ocultarAviso);
+        aviso.setText(msg);
+        aviso.animate().cancel();
+        aviso.setAlpha(0f);
+        aviso.setVisibility(View.VISIBLE);
+        aviso.animate().alpha(1f).setDuration(180).start();
+        uiHandler.postDelayed(ocultarAviso, 5500L);
+    }
+
+    private void repintarFilas() {
+        for (int i = 0; i < filas.getChildCount(); i++) {
+            Object tag = filas.getChildAt(i).getTag();
+            if (tag instanceof Object[]) {
+                Object[] o = (Object[]) tag;
+                if (o.length == 3 && o[2] instanceof Runnable) {
+                    ((Runnable) o[2]).run();
+                }
+            }
+        }
+    }
+
+    private void normalizarConflictoFiltros() {
+        boolean tieneMejora = Ajustes.upscaler(this) > 0 || Ajustes.visualFilter(this) > 0;
+        if (tieneMejora && Ajustes.nativeFilter(this)) {
+            Ajustes.setNativeFilter(this, false);
+        }
+    }
+
     private void mostrar() {
+        uiHandler.removeCallbacks(ocultarAviso);
+        if (aviso != null) aviso.setVisibility(View.GONE);
+        if (desplazar != null) {
+            desplazar.cancelarAnim();
+            desplazar.scrollTo(0, 0);
+        }
+
         pestanas.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
@@ -104,7 +154,7 @@ public final class OpcionesActivity extends Activity {
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
             tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
             t.setOnClickListener(v -> { seccion = n; mostrar(); });
-            Estilo.foco(t, 8);
+            Estilo.focoForma(t, Estilo.FORMA_PESTANA, null);
             pestanas.addView(t, tp);
         }
 
@@ -115,12 +165,14 @@ public final class OpcionesActivity extends Activity {
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
                 int nLogros = Logros.desbloqueados(c).size();
                 Button btnLogros = Estilo.boton(this, "🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false);
+                Estilo.focoForma(btnLogros, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
                 lpl.topMargin = Estilo.dp(this, 6);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
                 Button btnImportar = Estilo.boton(this, "📁  Importar datos de PC (.zip / carpeta)", false);
+                Estilo.focoForma(btnImportar, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnImportar));
                 btnImportar.setOnClickListener(v -> {
                     startActivity(new android.content.Intent(this, LanzadorActivity.class)
                             .putExtra("importar_datos", true));
@@ -133,6 +185,7 @@ public final class OpcionesActivity extends Activity {
                 break;
 
             case 1:
+                normalizarConflictoFiltros();
                 fila("Relación de aspecto",
                         new String[] { "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3" },
                         new PrefValor(c, PrefValor.ASPECT));
@@ -152,6 +205,7 @@ public final class OpcionesActivity extends Activity {
                         new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos" },
                         new PrefValor(c, PrefValor.VISUAL_FILTER));
                 fila("Filtro original del juego", new String[] { "No (HD nativo)", "Sí (Retro 416p)" }, new PrefValor(c, PrefValor.NATIVE_FILTER));
+                nota("⚠ El filtro original no puede combinarse con nitidez FSR/FXAA/CAS ni con los filtros visuales.");
                 fila("Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
                 fila("Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
                 restablecer();
@@ -167,8 +221,20 @@ public final class OpcionesActivity extends Activity {
                 fila("Vibración",
                         new String[] { "No", "Sí (mandos y consola)" },
                         new PrefValor(c, PrefValor.VIBRATE));
+                Button btnVib = Estilo.boton(this, "📳  Probar vibración", false);
+                Estilo.focoForma(btnVib, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnVib));
+                btnVib.setOnClickListener(v -> {
+                    JuegoActivity.probarVibracion(c);
+                    mostrarAviso("Pulso enviado · " + JuegoActivity.diagnosticarVibracion(c));
+                });
+                LinearLayout.LayoutParams lpv = new LinearLayout.LayoutParams(-2, -2);
+                lpv.gravity = Gravity.CENTER_HORIZONTAL;
+                lpv.topMargin = Estilo.dp(this, 6);
+                lpv.bottomMargin = Estilo.dp(this, 4);
+                filas.addView(btnVib, lpv);
                 String detLayout = JuegoActivity.nombreControlMode(JuegoActivity.detectarControlModeDispositivo());
                 nota("Mando físico: " + (Estilo.hayMando() ? "Detectado · " + detLayout : "No detectado (táctil automático) · " + detLayout));
+                nota(JuegoActivity.diagnosticarVibracion(c));
                 restablecer();
                 break;
 
@@ -234,10 +300,24 @@ public final class OpcionesActivity extends Activity {
                 break;
             }
         }
-        if (filas.getChildCount() > 0) filas.getChildAt(0).requestFocus();
+
+        // Enfocar primer control de la sección; si no hay ninguno (Créditos), enfocar la pestaña ACTIVA.
+        View focoInicial = null;
+        for (int i = 0; i < filas.getChildCount(); i++) {
+            View child = filas.getChildAt(i);
+            if (child.isFocusable()) {
+                focoInicial = child;
+                break;
+            }
+        }
+        if (focoInicial != null) {
+            focoInicial.requestFocus();
+        } else if (seccion >= 0 && seccion < pestanas.getChildCount()) {
+            pestanas.getChildAt(seccion).requestFocus();
+        }
     }
 
-    private static final class PrefValor implements Valor {
+    private final class PrefValor implements Valor {
         static final int MUSICA = 0;
         static final int ASPECT = 1;
         static final int FPS = 2;
@@ -257,7 +337,7 @@ public final class OpcionesActivity extends Activity {
         static final int NATIVE_FILTER = 16;
         static final int PAD_LAYOUT = 17;
         static final int VIBRATE = 18;
-        private static final int[] FPS_VALS = { 30, 60, 120 };
+        private final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
         private final int tipo;
@@ -308,14 +388,23 @@ public final class OpcionesActivity extends Activity {
                 case FPS:
                     Ajustes.setTargetFps(c, FPS_VALS[v]);
                     break;
-                case NATIVE_FILTER:
-                    Ajustes.setNativeFilter(c, v == 1);
+                case NATIVE_FILTER: {
+                    boolean activar = (v == 1);
+                    Ajustes.setNativeFilter(c, activar);
+                    if (activar && (Ajustes.upscaler(c) > 0 || Ajustes.visualFilter(c) > 0)) {
+                        Ajustes.setUpscaler(c, 0);
+                        Ajustes.setVisualFilter(c, 0);
+                        repintarFilas();
+                        mostrarAviso("⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original del juego.");
+                    }
                     break;
+                }
                 case PAD_LAYOUT:
                     Ajustes.setPadLayout(c, v);
                     break;
                 case VIBRATE:
                     Ajustes.setVibracion(c, v == 1);
+                    if (v == 1) JuegoActivity.probarVibracion(c);
                     break;
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
@@ -328,15 +417,30 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case UPSCALER:
                     Ajustes.setUpscaler(c, v);
+                    if (v > 0 && Ajustes.nativeFilter(c)) {
+                        Ajustes.setNativeFilter(c, false);
+                        repintarFilas();
+                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez.");
+                    }
                     break;
                 case RES_SCALE:
                     Ajustes.setResScale(c, v);
                     break;
                 case SHARPNESS:
                     Ajustes.setSharpness(c, v);
+                    if (Ajustes.upscaler(c) > 0 && Ajustes.nativeFilter(c)) {
+                        Ajustes.setNativeFilter(c, false);
+                        repintarFilas();
+                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez.");
+                    }
                     break;
                 case VISUAL_FILTER:
                     Ajustes.setVisualFilter(c, v);
+                    if (v > 0 && Ajustes.nativeFilter(c)) {
+                        Ajustes.setNativeFilter(c, false);
+                        repintarFilas();
+                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con los filtros visuales.");
+                    }
                     break;
                 case CHEAT_GOD:
                     Ajustes.setCheatGod(c, v == 1);
@@ -380,7 +484,7 @@ public final class OpcionesActivity extends Activity {
         pintar.run();
         f.setTag(new Object[] { textos, valor, pintar });
         f.setOnClickListener(view -> cambiar(view, 1));
-        Estilo.foco(f, 6);
+        Estilo.focoForma(f, Estilo.FORMA_FILA, () -> desplazar.centrarSuave(f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Estilo.dp(this, 6);
         filas.addView(f, lp);
@@ -398,13 +502,14 @@ public final class OpcionesActivity extends Activity {
     }
 
     private void nota(String texto) {
-        TextView t = Estilo.texto(this, texto, 13, Estilo.TENUE, false);
-        t.setPadding(Estilo.dp(this, 20), Estilo.dp(this, 10), Estilo.dp(this, 20), Estilo.dp(this, 8));
+        TextView t = Estilo.texto(this, texto, 12.2f, Estilo.TENUE, false);
+        t.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 2), Estilo.dp(this, 18), Estilo.dp(this, 7));
         filas.addView(t);
     }
 
     private void restablecer() {
         Button b = Estilo.boton(this, "Restablecer esta sección", false);
+        Estilo.focoForma(b, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(b));
         b.setOnClickListener(v -> {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {

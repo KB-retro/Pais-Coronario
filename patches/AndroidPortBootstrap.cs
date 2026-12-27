@@ -243,6 +243,10 @@ namespace PaisCoronario.AndroidPort
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             bool nativeOn = ReadLauncherBool("PC_NativeFilter", true);
+            if (ReadLauncherInt("PC_Upscaler", 0) > 0 || ReadLauncherInt("PC_VisualFilter", 0) > 0)
+            {
+                nativeOn = false;
+            }
             bool crtOn = ReadLauncherBool("PC_CrtFilter", true);
             bool psxOn = ReadLauncherBool("PC_PsxDither", true);
             var behaviours = FindObjectsOfType<MonoBehaviour>(true);

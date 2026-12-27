@@ -997,7 +997,7 @@ namespace PaisCoronario.AndroidPort
                             claimed = true;
                             if (!_buttons[i].WasHeld)
                             {
-                                AndroidHaptics.Vibrate(0.22f, 0.018f, 0);
+                                AndroidHaptics.Vibrate(0.38f, 0.045f, 0);
                                 if (_buttons[i].IsQuickMenu)
                                 {
                                     openQuickMenu = true;

@@ -58,6 +58,9 @@ public final class LanzadorActivity extends Activity {
 
     private TextView estado;
     private final ImageButton[] botones = new ImageButton[ICONOS.length];
+    private final View[] halos = new View[ICONOS.length];
+    private FrameLayout raiz, overlaySalir;
+    private android.widget.Button btnSalirNo, btnSalirSi;
     private ImageView fondo;
     private boolean esCuadrado;
     private boolean jugarTrasImportar;
@@ -88,7 +91,7 @@ public final class LanzadorActivity extends Activity {
         }
         Ajustes.sincronizarArchivo(this);
 
-        FrameLayout raiz = new FrameLayout(this);
+        raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
         raiz.setClipChildren(false);
         raiz.setClipToPadding(false);
@@ -117,14 +120,29 @@ public final class LanzadorActivity extends Activity {
         fila.setGravity(Gravity.CENTER);
         fila.setClipChildren(false);
         fila.setClipToPadding(false);
-        fila.setPadding(0, Estilo.dp(this, 12), 0, Estilo.dp(this, 10));
+        fila.setPadding(0, Estilo.dp(this, 14), 0, Estilo.dp(this, 10));
 
-        int lado = Math.min(Estilo.dp(this, 76), Math.round(alto * 0.175f));
-        lado = Math.min(lado, Math.round(ancho * 0.94f / ICONOS.length) - Estilo.dp(this, 16));
+        int lado = Math.min(Estilo.dp(this, 74), Math.round(alto * 0.17f));
+        lado = Math.min(lado, Math.round(ancho * 0.90f / ICONOS.length) - Estilo.dp(this, 18));
         lado = Math.max(lado, Estilo.dp(this, 44));
+        int haloLado = Math.round(lado * 1.48f);
 
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
+            FrameLayout slot = new FrameLayout(this);
+            slot.setClipChildren(false);
+            slot.setClipToPadding(false);
+
+            final View halo = new View(this);
+            halo.setBackground(new Estilo.HaloIconoDrawable(this));
+            halo.setAlpha(0f);
+            halo.setScaleX(0.85f);
+            halo.setScaleY(0.85f);
+            halo.setFocusable(false);
+            halo.setClickable(false);
+            slot.addView(halo, new FrameLayout.LayoutParams(haloLado, haloLado, Gravity.CENTER));
+            halos[i] = halo;
+
             ImageButton boton = new ImageButton(this);
             int iconId = recurso(ICONOS[i]);
             if (iconId != 0) boton.setImageResource(iconId);
@@ -136,19 +154,27 @@ public final class LanzadorActivity extends Activity {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 boton.setDefaultFocusHighlightEnabled(false);
             }
-            boton.setAlpha(0.85f);
+            boton.setAlpha(0.76f);
             boton.setOnFocusChangeListener((v, tiene) -> {
-                v.animate().scaleX(tiene ? 1.18f : 1f).scaleY(tiene ? 1.18f : 1f).setDuration(120).start();
-                v.setAlpha(tiene ? 1f : 0.85f);
+                v.animate().scaleX(tiene ? 1.09f : 1f).scaleY(tiene ? 1.09f : 1f).setDuration(130).start();
+                v.setAlpha(tiene ? 1f : 0.76f);
+                halo.animate()
+                        .alpha(tiene ? 1f : 0f)
+                        .scaleX(tiene ? 1f : 0.82f)
+                        .scaleY(tiene ? 1f : 0.82f)
+                        .setDuration(150)
+                        .start();
                 if (tiene) {
                     ultimo = n;
                     if (estado != null) estado.setText(NOMBRES[n]);
                 }
             });
             boton.setOnClickListener(v -> pulsar(n));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(lado, lado);
-            lp.setMargins(Estilo.dp(this, 8), 0, Estilo.dp(this, 8), 0);
-            fila.addView(boton, lp);
+            slot.addView(boton, new FrameLayout.LayoutParams(lado, lado, Gravity.CENTER));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(lado + Estilo.dp(this, 10), lado + Estilo.dp(this, 10));
+            lp.setMargins(Estilo.dp(this, 5), 0, Estilo.dp(this, 5), 0);
+            fila.addView(slot, lp);
             botones[i] = boton;
         }
 
@@ -169,6 +195,8 @@ public final class LanzadorActivity extends Activity {
         FrameLayout.LayoutParams lpAbajo = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         lpAbajo.bottomMargin = Estilo.dp(this, 14);
         raiz.addView(abajo, lpAbajo);
+
+        construirDialogoSalir();
 
         setContentView(raiz);
         Estilo.pantallaCompleta(this);
@@ -199,10 +227,83 @@ public final class LanzadorActivity extends Activity {
                 startActivity(new Intent(this, BackupActivity.class));
                 break;
             default:
-                MusicaLanzador.parar();
-                finishAndRemoveTask();
+                mostrarDialogoSalir();
                 break;
         }
+    }
+
+    private void construirDialogoSalir() {
+        overlaySalir = new FrameLayout(this);
+        overlaySalir.setBackgroundColor(Color.argb(185, 6, 8, 14));
+        overlaySalir.setVisibility(View.GONE);
+        overlaySalir.setClickable(true);
+        overlaySalir.setFocusable(false);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setBackground(Estilo.panel(this));
+        panel.setPadding(Estilo.dp(this, 30), Estilo.dp(this, 24), Estilo.dp(this, 30), Estilo.dp(this, 22));
+
+        TextView titulo = Estilo.texto(this, "¿Quieres salir?", 19, Estilo.AMBAR, true);
+        titulo.setShadowLayer(6, 0, 0, Estilo.CARMESI);
+        titulo.setGravity(Gravity.CENTER);
+        panel.addView(titulo);
+
+        TextView msg = Estilo.texto(this, "Se cerrará el lanzador de Crow Country.", 13, Estilo.TENUE, false);
+        msg.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lpm = new LinearLayout.LayoutParams(-2, -2);
+        lpm.topMargin = Estilo.dp(this, 6);
+        lpm.bottomMargin = Estilo.dp(this, 18);
+        panel.addView(msg, lpm);
+
+        LinearLayout filaBotones = new LinearLayout(this);
+        filaBotones.setOrientation(LinearLayout.HORIZONTAL);
+        filaBotones.setGravity(Gravity.CENTER);
+        filaBotones.setClipChildren(false);
+        filaBotones.setClipToPadding(false);
+
+        btnSalirNo = Estilo.boton(this, "No", false);
+        btnSalirNo.setMinWidth(Estilo.dp(this, 108));
+        btnSalirNo.setOnClickListener(v -> cerrarDialogoSalir());
+
+        btnSalirSi = Estilo.boton(this, "Sí", true);
+        btnSalirSi.setMinWidth(Estilo.dp(this, 108));
+        btnSalirSi.setOnClickListener(v -> {
+            MusicaLanzador.parar();
+            finishAndRemoveTask();
+        });
+
+        LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(-2, -2);
+        bp1.rightMargin = Estilo.dp(this, 12);
+        filaBotones.addView(btnSalirNo, bp1);
+        filaBotones.addView(btnSalirSi, new LinearLayout.LayoutParams(-2, -2));
+        panel.addView(filaBotones);
+
+        TextView ayuda = Estilo.texto(this, "◀ ▶ elegir  ·  Ⓐ confirmar  ·  Ⓑ cancelar", 11, Estilo.TENUE, false);
+        ayuda.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lpa = new LinearLayout.LayoutParams(-2, -2);
+        lpa.topMargin = Estilo.dp(this, 14);
+        panel.addView(ayuda, lpa);
+
+        overlaySalir.addView(panel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        raiz.addView(overlaySalir, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void mostrarDialogoSalir() {
+        if (overlaySalir == null || overlaySalir.getVisibility() == View.VISIBLE) return;
+        overlaySalir.setAlpha(0f);
+        overlaySalir.setVisibility(View.VISIBLE);
+        overlaySalir.bringToFront();
+        overlaySalir.animate().alpha(1f).setDuration(140).start();
+        if (btnSalirNo != null) btnSalirNo.requestFocus();
+    }
+
+    private void cerrarDialogoSalir() {
+        if (overlaySalir == null || overlaySalir.getVisibility() != View.VISIBLE) return;
+        overlaySalir.setVisibility(View.GONE);
+        if (botones[ultimo] != null) botones[ultimo].requestFocus();
+        Estilo.pantallaCompleta(this);
     }
 
     // ------------------------------------------------------------------ jugar / importar
@@ -948,8 +1049,43 @@ public final class LanzadorActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getAction() == KeyEvent.ACTION_UP) {
-            switch (e.getKeyCode()) {
+        int k = e.getKeyCode();
+        boolean salirAbierto = (overlaySalir != null && overlaySalir.getVisibility() == View.VISIBLE);
+
+        if (salirAbierto) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT && btnSalirNo != null) {
+                    btnSalirNo.requestFocus();
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_DPAD_RIGHT && btnSalirSi != null) {
+                    btnSalirSi.requestFocus();
+                    return true;
+                }
+            }
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+                if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                    cerrarDialogoSalir();
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER
+                        || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    View v = getCurrentFocus();
+                    if (v == btnSalirSi || v == btnSalirNo) v.performClick();
+                    return true;
+                }
+            }
+            if (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_BUTTON_B
+                    || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE
+                    || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
+
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+            switch (k) {
                 case KeyEvent.KEYCODE_BUTTON_A: {
                     View v = getCurrentFocus();
                     if (v != null) v.performClick();
@@ -959,14 +1095,17 @@ public final class LanzadorActivity extends Activity {
                     jugar();
                     return true;
                 case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BACK:
+                    mostrarDialogoSalir();
                     return true;
                 default:
                     break;
             }
         }
-        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A
-                || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_START
-                || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+        if (k == KeyEvent.KEYCODE_BUTTON_A
+                || k == KeyEvent.KEYCODE_BUTTON_START
+                || k == KeyEvent.KEYCODE_BUTTON_B
+                || k == KeyEvent.KEYCODE_BACK) {
             return true;
         }
         return super.dispatchKeyEvent(e);
