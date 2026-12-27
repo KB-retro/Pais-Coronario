@@ -202,7 +202,7 @@ final class Estilo {
         borde.setStroke(dp(c, 2.2f), CIAN);
         v.setOnFocusChangeListener((view, tiene) -> {
             view.setForeground(tiene ? borde : null);
-            view.animate().scaleX(tiene ? 1.02f : 1f).scaleY(tiene ? 1.02f : 1f).setDuration(110).start();
+            view.setAlpha(tiene ? 1f : 0.94f);
         });
     }
 

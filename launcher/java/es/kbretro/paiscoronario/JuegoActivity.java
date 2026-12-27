@@ -29,12 +29,14 @@ import com.unity3d.player.UnityPlayerActivity;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired,
  *  notificaciones de logros de Steam y menú rápido por secciones (estilo Ferrari-Chic). */
 public class JuegoActivity extends UnityPlayerActivity {
     // Estado del mando físico leído desde Unity (CrowCountryTouchControls.cs) vía JNI.
     public static volatile int padButtons = 0;
+    private static final AtomicInteger padDownLatch = new AtomicInteger(0);
     public static volatile float padLX = 0f;
     public static volatile float padLY = 0f;
     public static volatile float padRX = 0f;
@@ -45,6 +47,11 @@ public class JuegoActivity extends UnityPlayerActivity {
     public static volatile float padR2 = 0f;
     public static volatile boolean padActivo = false;
     public static volatile int padLayoutAuto = 2; // 0=PS, 2=Xbox, 4=Nintendo (CrowCountry Control Mode)
+
+    /** Devuelve y limpia los flancos de pulsación ocurridos desde el último frame de Unity. */
+    public static int consumePadDownLatch() {
+        return padDownLatch.getAndSet(0);
+    }
     private static volatile JuegoActivity instancia;
     private static volatile long ultimaVibraMs = 0L;
     private static volatile float ultimaVibraInt = 0f;
@@ -280,11 +287,13 @@ public class JuegoActivity extends UnityPlayerActivity {
     private int seccionMenu = 0;
     private int filaIndice = 0;
     private long ultimoMovStickMs = 0L;
+    private long ultimoAccionMenuMs = 0L;
     private boolean menuAbierto = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private static void resetPadState() {
         padButtons = 0;
+        padDownLatch.set(0);
         padLX = 0f;
         padLY = 0f;
         padRX = 0f;
@@ -417,27 +426,44 @@ public class JuegoActivity extends UnityPlayerActivity {
 
         if (menuAbierto) {
             if (action == KeyEvent.ACTION_DOWN) {
+                boolean primerPulso = (event.getRepeatCount() == 0);
+                long now = SystemClock.uptimeMillis();
                 if (kc == KeyEvent.KEYCODE_BUTTON_L1 || kc == KeyEvent.KEYCODE_BUTTON_R1) {
-                    int delta = (kc == KeyEvent.KEYCODE_BUTTON_R1) ? 1 : (SECCIONES.length - 1);
-                    seccionMenu = (seccionMenu + delta) % SECCIONES.length;
-                    filaIndice = 0;
-                    pintarSeccionMenu();
+                    if (primerPulso && now - ultimoAccionMenuMs >= 90L) {
+                        ultimoAccionMenuMs = now;
+                        int delta = (kc == KeyEvent.KEYCODE_BUTTON_R1) ? 1 : (SECCIONES.length - 1);
+                        seccionMenu = (seccionMenu + delta) % SECCIONES.length;
+                        filaIndice = 0;
+                        pintarSeccionMenu();
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_W) {
-                    moverSeleccion(-1);
+                    if (primerPulso || now - ultimoMovStickMs >= 180L) {
+                        ultimoMovStickMs = now;
+                        moverSeleccion(-1);
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN || kc == KeyEvent.KEYCODE_S) {
-                    moverSeleccion(1);
+                    if (primerPulso || now - ultimoMovStickMs >= 180L) {
+                        ultimoMovStickMs = now;
+                        moverSeleccion(1);
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_A) {
-                    cambiarFilaActual(-1);
+                    if (primerPulso && now - ultimoAccionMenuMs >= 90L) {
+                        ultimoAccionMenuMs = now;
+                        cambiarFilaActual(-1);
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_RIGHT || kc == KeyEvent.KEYCODE_D) {
-                    cambiarFilaActual(1);
+                    if (primerPulso && now - ultimoAccionMenuMs >= 90L) {
+                        ultimoAccionMenuMs = now;
+                        cambiarFilaActual(1);
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_BUTTON_A
@@ -445,11 +471,16 @@ public class JuegoActivity extends UnityPlayerActivity {
                         || kc == KeyEvent.KEYCODE_ENTER
                         || kc == KeyEvent.KEYCODE_NUMPAD_ENTER
                         || kc == KeyEvent.KEYCODE_SPACE) {
-                    activarFilaActual();
+                    if (primerPulso && now - ultimoAccionMenuMs >= 120L) {
+                        ultimoAccionMenuMs = now;
+                        activarFilaActual();
+                    }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_ESCAPE) {
-                    cerrarMenu();
+                    if (primerPulso) {
+                        cerrarMenu();
+                    }
                     return true;
                 }
             }
@@ -459,11 +490,17 @@ public class JuegoActivity extends UnityPlayerActivity {
         int bit = bitParaTecla(kc);
         if (bit != 0) {
             if (action == KeyEvent.ACTION_DOWN) {
-                padButtons |= bit;
                 padActivo = true;
+                padButtons |= bit;
+                if (event.getRepeatCount() == 0) {
+                    // Latch para no perder pulsaciones rápidas entre frames de Unity ni repetir flancos.
+                    padDownLatch.getAndAccumulate(bit, (prev, next) -> prev | next);
+                }
             } else if (action == KeyEvent.ACTION_UP) {
                 padButtons &= ~bit;
             }
+            // Consumir el evento de mando aquí para evitar doble disparo con la cola nativa de Unity/Rewired.
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }
@@ -520,6 +557,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                     || l2 > 0.15f || r2 > 0.15f) {
                 padActivo = true;
             }
+            return true;
         }
         return super.dispatchGenericMotionEvent(event);
     }
@@ -869,7 +907,7 @@ public class JuegoActivity extends UnityPlayerActivity {
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 v.setForeground(sel ? borde : null);
             }
-            v.animate().scaleX(sel ? 1.02f : 1f).scaleY(sel ? 1.02f : 1f).setDuration(90).start();
+            v.setAlpha(sel ? 1f : 0.90f);
             if (sel && scrollMenu != null) {
                 final View fv = v;
                 scrollMenu.post(() -> scrollMenu.smoothScrollTo(0, Math.max(0, fv.getTop() - Estilo.dp(this, 24))));

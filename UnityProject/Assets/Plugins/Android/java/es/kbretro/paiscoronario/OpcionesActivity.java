@@ -61,11 +61,13 @@ public final class OpcionesActivity extends Activity {
 
         ScrollView desplazar = new ScrollView(this);
         desplazar.setFocusable(false);
+        desplazar.setClipChildren(false);
+        desplazar.setClipToPadding(false);
         filas = new LinearLayout(this);
         filas.setOrientation(LinearLayout.VERTICAL);
         filas.setClipChildren(false);
         filas.setClipToPadding(false);
-        int fp = Estilo.dp(this, 8);
+        int fp = Estilo.dp(this, 10);
         filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 6));
         desplazar.addView(filas);
 
@@ -459,9 +461,10 @@ public final class OpcionesActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
         boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN;
+        boolean primerPulso = abajo && e.getRepeatCount() == 0;
         View foco = getCurrentFocus();
         if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) {
-            if (abajo) {
+            if (primerPulso) {
                 seccion = (seccion + (k == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : SECCIONES.length - 1)) % SECCIONES.length;
                 mostrar();
             }
@@ -469,15 +472,15 @@ public final class OpcionesActivity extends Activity {
         }
         if ((k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
                 && foco != null && foco.getTag() instanceof Object[]) {
-            if (abajo) cambiar(foco, k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (primerPulso) cambiar(foco, k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
             return true;
         }
         if (k == KeyEvent.KEYCODE_BUTTON_A) {
-            if (!abajo && foco != null) foco.performClick();
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && foco != null) foco.performClick();
             return true;
         }
         if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK) {
-            if (!abajo) finish();
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) finish();
             return true;
         }
         return super.dispatchKeyEvent(e);

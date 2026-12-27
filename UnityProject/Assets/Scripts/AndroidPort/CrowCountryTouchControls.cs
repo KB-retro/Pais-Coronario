@@ -314,21 +314,29 @@ namespace PaisCoronario.AndroidPort
             else if (_mode == TouchVisibilityMode.Off && _hasPhysicalGamepad) _touchVisible = false;
         }
 
+        private Rect _lastSafeArea;
+        private float _shootHoldTime;
+
         private void InitButtons()
         {
-            // Order matters for hit-testing priority (primary & top buttons checked cleanly)
+            // Order matters for hit-testing priority (primary & top buttons checked cleanly).
+            // Exact mappings verified against CrowCountryKeyMap.cs & level0 Rewired actions:
+            //   Down (2)=Confirm/Examine, Right (4)=Run(hold)/Cancel, Left (3)=Flashlight/Grenade,
+            //   Up (0)=Inventory/Switch, Middle (6)=Map, Start (5)=Pause,
+            //   L (8)/Combat Raise (21)=Aim, R (7)/Combat Shoot (20)=Shoot, Combat Reload (22)=Reload,
+            //   L2 (10)/R2 (9)=Rotate Camera.
             _buttons = new TouchBtn[]
             {
                 // 0: Interact / Confirm (large blue steel circle: hand + magnifier)
                 new TouchBtn { Label = "A",     ActionId = 2,  SecondaryActionId = -1, IconName = "pad_interact", HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
                 // 1: Run / Cancel (amber circle: running boot)
                 new TouchBtn { Label = "B",     ActionId = 4,  SecondaryActionId = -1, IconName = "pad_run",      HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 2: Reload / Weapon (amber circle: revolver)
-                new TouchBtn { Label = "X",     ActionId = 3,  SecondaryActionId = 22, IconName = "pad_reload",   HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 3: Shoot / Fire (red glowing circle: crosshair)
+                // 2: Reload (amber circle: revolver — Combat Reload only, never toggles flashlight)
+                new TouchBtn { Label = "REL",   ActionId = 22, SecondaryActionId = -1, IconName = "pad_reload",   HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 3: Shoot / Fire (red glowing circle: crosshair — auto-raises weapon while held & fires)
                 new TouchBtn { Label = "FIRE",  ActionId = 7,  SecondaryActionId = 20, IconName = "pad_shoot",    HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
-                // 4: Aim / Raise / Flashlight (amber circle: lantern — above left stick for simultaneous aim+shoot!)
-                new TouchBtn { Label = "AIM",   ActionId = 8,  SecondaryActionId = 21, IconName = "pad_lantern",  HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 4: Flashlight / Torch (amber circle: lantern — Left Button = TORCH / Grenade while aiming)
+                new TouchBtn { Label = "LUZ",   ActionId = 3,  SecondaryActionId = -1, IconName = "pad_lantern",  HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
                 // 5: Map (left half of pad_map_inv wide plate)
                 new TouchBtn { Label = "MAP",   ActionId = 6,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 0,  FingerId = -1 },
                 // 6: Inventory / Up (right half of pad_map_inv wide plate)
@@ -340,15 +348,32 @@ namespace PaisCoronario.AndroidPort
                 // 9 & 10: Compact camera rotate pills (L2 / R2)
                 new TouchBtn { Label = "CAM-",  ActionId = 10, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
                 new TouchBtn { Label = "CAM+",  ActionId = 9,  SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
+                // 11: Optional dedicated Aim pill (L1 / Combat Raise) for 2-thumb aim+shoot/reload
+                new TouchBtn { Label = "AIM",   ActionId = 8,  SecondaryActionId = 21, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
             };
+        }
+
+        private static Vector2 MapToSafeArea(float nx, float ny, float sx, float sy, float sw, float sh)
+        {
+            return new Vector2(sx + nx * sw, sy + ny * sh);
         }
 
         private void ApplyLayoutForAspect(int screenW, int screenH)
         {
-            if (_buttons == null || _buttons.Length < 11) return;
+            if (_buttons == null || _buttons.Length < 12) return;
             if (screenW <= 0 || screenH <= 0) return;
             _lastLayoutW = screenW;
             _lastLayoutH = screenH;
+
+            Rect sa = Screen.safeArea;
+            _lastSafeArea = sa;
+            float invW = 1f / Mathf.Max(1, screenW);
+            float invH = 1f / Mathf.Max(1, screenH);
+            // Convert Unity bottom-left safeArea to GUI top-left normalized bounds
+            float sx = sa.width > 10f ? sa.x * invW : 0f;
+            float sy = sa.height > 10f ? (screenH - (sa.y + sa.height)) * invH : 0f;
+            float sw = sa.width > 10f ? sa.width * invW : 1f;
+            float sh = sa.height > 10f ? sa.height * invH : 1f;
 
             float aspect = (float)screenW / Mathf.Max(1, screenH);
             bool is43 = aspect < 1.5f;
@@ -357,52 +382,54 @@ namespace PaisCoronario.AndroidPort
             if (is43)
             {
                 // 4:3 compact outer-edge layout: leaves the central playfield wide open
-                _stickNormPos = new Vector2(0.155f, 0.770f);
-                _stickRadiusFrac = 0.118f;
+                _stickNormPos = MapToSafeArea(0.155f, 0.775f, sx, sy, sw, sh);
+                _stickRadiusFrac = 0.115f;
 
-                _buttons[0].NormPos = new Vector2(0.875f, 0.790f); _buttons[0].RadiusFrac = 0.082f; // Interact
-                _buttons[1].NormPos = new Vector2(0.695f, 0.835f); _buttons[1].RadiusFrac = 0.059f; // Run
-                _buttons[2].NormPos = new Vector2(0.745f, 0.615f); _buttons[2].RadiusFrac = 0.057f; // Reload
-                _buttons[3].NormPos = new Vector2(0.895f, 0.525f); _buttons[3].RadiusFrac = 0.067f; // Shoot
-                _buttons[4].NormPos = new Vector2(0.105f, 0.420f); _buttons[4].RadiusFrac = 0.060f; // Lantern/Aim
+                _buttons[0].NormPos = MapToSafeArea(0.875f, 0.790f, sx, sy, sw, sh); _buttons[0].RadiusFrac = 0.080f; // Interact
+                _buttons[1].NormPos = MapToSafeArea(0.700f, 0.835f, sx, sy, sw, sh); _buttons[1].RadiusFrac = 0.058f; // Run
+                _buttons[2].NormPos = MapToSafeArea(0.748f, 0.620f, sx, sy, sw, sh); _buttons[2].RadiusFrac = 0.056f; // Reload
+                _buttons[3].NormPos = MapToSafeArea(0.895f, 0.530f, sx, sy, sw, sh); _buttons[3].RadiusFrac = 0.066f; // Shoot
+                _buttons[4].NormPos = MapToSafeArea(0.105f, 0.435f, sx, sy, sw, sh); _buttons[4].RadiusFrac = 0.058f; // Flashlight (Lantern)
 
-                float plateH = 0.080f;
+                float plateH = 0.078f;
                 float plateW = plateH * (240f / 140f);
                 // Map/Inv split plate (top-left of center)
-                _buttons[5].NormPos = new Vector2(0.340f, 0.085f); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
-                _buttons[6].NormPos = new Vector2(0.340f, 0.085f); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
+                _buttons[5].NormPos = MapToSafeArea(0.340f, 0.085f, sx, sy, sw, sh); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
+                _buttons[6].NormPos = MapToSafeArea(0.340f, 0.085f, sx, sy, sw, sh); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
                 // Pause/Gear split plate (top-right of center)
-                _buttons[7].NormPos = new Vector2(0.660f, 0.085f); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
-                _buttons[8].NormPos = new Vector2(0.660f, 0.085f); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
+                _buttons[7].NormPos = MapToSafeArea(0.660f, 0.085f, sx, sy, sw, sh); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
+                _buttons[8].NormPos = MapToSafeArea(0.660f, 0.085f, sx, sy, sw, sh); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
 
-                // Compact camera rotation pills near upper corners
-                _buttons[9].NormPos  = new Vector2(0.095f, 0.165f); _buttons[9].WidthFrac = 0.115f; _buttons[9].HeightFrac = 0.056f;
-                _buttons[10].NormPos = new Vector2(0.905f, 0.165f); _buttons[10].WidthFrac = 0.115f; _buttons[10].HeightFrac = 0.056f;
+                // Compact camera rotation pills & dedicated AIM pill near upper corners
+                _buttons[9].NormPos  = MapToSafeArea(0.095f, 0.160f, sx, sy, sw, sh); _buttons[9].WidthFrac  = 0.115f; _buttons[9].HeightFrac  = 0.054f;
+                _buttons[10].NormPos = MapToSafeArea(0.905f, 0.160f, sx, sy, sw, sh); _buttons[10].WidthFrac = 0.115f; _buttons[10].HeightFrac = 0.054f;
+                _buttons[11].NormPos = MapToSafeArea(0.105f, 0.285f, sx, sy, sw, sh); _buttons[11].WidthFrac = 0.115f; _buttons[11].HeightFrac = 0.054f;
             }
             else
             {
-                // 16:9 / 20:9 ergonomic widescreen layout with generous corner spacing
-                _stickNormPos = new Vector2(0.135f, 0.720f);
-                _stickRadiusFrac = 0.135f;
+                // 16:9 / 20:9 ergonomic widescreen layout anchored to safeArea
+                _stickNormPos = MapToSafeArea(0.135f, 0.725f, sx, sy, sw, sh);
+                _stickRadiusFrac = 0.132f;
 
-                _buttons[0].NormPos = new Vector2(0.865f, 0.775f); _buttons[0].RadiusFrac = 0.095f; // Interact
-                _buttons[1].NormPos = new Vector2(0.735f, 0.805f); _buttons[1].RadiusFrac = 0.068f; // Run
-                _buttons[2].NormPos = new Vector2(0.775f, 0.565f); _buttons[2].RadiusFrac = 0.066f; // Reload
-                _buttons[3].NormPos = new Vector2(0.895f, 0.495f); _buttons[3].RadiusFrac = 0.078f; // Shoot
-                _buttons[4].NormPos = new Vector2(0.095f, 0.340f); _buttons[4].RadiusFrac = 0.068f; // Lantern/Aim
+                _buttons[0].NormPos = MapToSafeArea(0.865f, 0.775f, sx, sy, sw, sh); _buttons[0].RadiusFrac = 0.092f; // Interact
+                _buttons[1].NormPos = MapToSafeArea(0.735f, 0.805f, sx, sy, sw, sh); _buttons[1].RadiusFrac = 0.066f; // Run
+                _buttons[2].NormPos = MapToSafeArea(0.775f, 0.565f, sx, sy, sw, sh); _buttons[2].RadiusFrac = 0.064f; // Reload
+                _buttons[3].NormPos = MapToSafeArea(0.895f, 0.495f, sx, sy, sw, sh); _buttons[3].RadiusFrac = 0.076f; // Shoot
+                _buttons[4].NormPos = MapToSafeArea(0.095f, 0.370f, sx, sy, sw, sh); _buttons[4].RadiusFrac = 0.064f; // Flashlight (Lantern)
 
-                float plateH = 0.095f;
+                float plateH = 0.092f;
                 float plateW = plateH * (240f / 140f);
                 // Map/Inv split plate (top-center-left)
-                _buttons[5].NormPos = new Vector2(0.380f, 0.092f); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
-                _buttons[6].NormPos = new Vector2(0.380f, 0.092f); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
+                _buttons[5].NormPos = MapToSafeArea(0.380f, 0.092f, sx, sy, sw, sh); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
+                _buttons[6].NormPos = MapToSafeArea(0.380f, 0.092f, sx, sy, sw, sh); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
                 // Pause/Gear split plate (top-center-right)
-                _buttons[7].NormPos = new Vector2(0.620f, 0.092f); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
-                _buttons[8].NormPos = new Vector2(0.620f, 0.092f); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
+                _buttons[7].NormPos = MapToSafeArea(0.620f, 0.092f, sx, sy, sw, sh); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
+                _buttons[8].NormPos = MapToSafeArea(0.620f, 0.092f, sx, sy, sw, sh); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
 
-                // Compact camera rotation pills near upper corners
-                _buttons[9].NormPos  = new Vector2(0.085f, 0.135f); _buttons[9].WidthFrac = 0.125f; _buttons[9].HeightFrac = 0.060f;
-                _buttons[10].NormPos = new Vector2(0.915f, 0.135f); _buttons[10].WidthFrac = 0.125f; _buttons[10].HeightFrac = 0.060f;
+                // Compact camera rotation pills & dedicated AIM pill near upper corners
+                _buttons[9].NormPos  = MapToSafeArea(0.085f, 0.130f, sx, sy, sw, sh); _buttons[9].WidthFrac  = 0.125f; _buttons[9].HeightFrac  = 0.058f;
+                _buttons[10].NormPos = MapToSafeArea(0.915f, 0.130f, sx, sy, sw, sh); _buttons[10].WidthFrac = 0.125f; _buttons[10].HeightFrac = 0.058f;
+                _buttons[11].NormPos = MapToSafeArea(0.095f, 0.240f, sx, sy, sw, sh); _buttons[11].WidthFrac = 0.125f; _buttons[11].HeightFrac = 0.058f;
             }
         }
 
@@ -642,6 +669,7 @@ namespace PaisCoronario.AndroidPort
         private void SampleCombinedInput()
         {
             int pButtons = 0;
+            int pLatch = 0;
             bool pPadActivo = false;
             float pLX = 0f, pLY = 0f, pRX = 0f, pRY = 0f, pHX = 0f, pHY = 0f, pL2 = 0f, pR2 = 0f;
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -651,6 +679,7 @@ namespace PaisCoronario.AndroidPort
                 {
                     pPadActivo = _juegoActivityClass.GetStatic<bool>("padActivo");
                     pButtons = _juegoActivityClass.GetStatic<int>("padButtons");
+                    pLatch = _juegoActivityClass.CallStatic<int>("consumePadDownLatch");
                     pLX = _juegoActivityClass.GetStatic<float>("padLX");
                     pLY = _juegoActivityClass.GetStatic<float>("padLY");
                     pRX = _juegoActivityClass.GetStatic<float>("padRX");
@@ -663,6 +692,7 @@ namespace PaisCoronario.AndroidPort
                 catch (Exception) { }
             }
 #endif
+            int pEffective = pButtons | pLatch;
             AndroidInputBridge.PreferAndroidPad = pPadActivo;
 
             // Only use Unity's positional JoystickButton fallback when no Android KeyEvent pad is active.
@@ -692,23 +722,39 @@ namespace PaisCoronario.AndroidPort
 
             float dx = ApplyDeadzone(pHX);
             float dy = ApplyDeadzone(-pHY);
-            if ((pButtons & BIT_DPAD_RIGHT) != 0) dx = 1f;
-            else if ((pButtons & BIT_DPAD_LEFT) != 0) dx = -1f;
-            if ((pButtons & BIT_DPAD_UP) != 0) dy = 1f;
-            else if ((pButtons & BIT_DPAD_DOWN) != 0) dy = -1f;
+            if ((pEffective & BIT_DPAD_RIGHT) != 0) dx = 1f;
+            else if ((pEffective & BIT_DPAD_LEFT) != 0) dx = -1f;
+            if ((pEffective & BIT_DPAD_UP) != 0) dy = 1f;
+            else if ((pEffective & BIT_DPAD_DOWN) != 0) dy = -1f;
 
             // Fall back DPAD to LX/LY when D-pad is neutral so left stick and touch stick also navigate menus
             if (Mathf.Approximately(dx, 0f)) dx = lx;
             if (Mathf.Approximately(dy, 0f)) dy = ly;
 
-            bool bA = (pButtons & BIT_A) != 0 || jA;
-            bool bB = (pButtons & BIT_B) != 0 || jB;
-            bool bX = (pButtons & BIT_X) != 0 || jX;
-            bool bY = (pButtons & BIT_Y) != 0 || jY;
-            bool bL1 = (pButtons & BIT_L1) != 0 || jL1;
-            bool bR1 = (pButtons & BIT_R1) != 0 || jR1;
-            bool bL2 = (pButtons & BIT_L2) != 0 || pL2 > 0.35f;
-            bool bR2 = (pButtons & BIT_R2) != 0 || pR2 > 0.35f;
+            bool bA = (pEffective & BIT_A) != 0 || jA;
+            bool bB = (pEffective & BIT_B) != 0 || jB;
+            bool bX = (pEffective & BIT_X) != 0 || jX;
+            bool bY = (pEffective & BIT_Y) != 0 || jY;
+            bool bL1 = (pEffective & BIT_L1) != 0 || jL1;
+            bool bR1 = (pEffective & BIT_R1) != 0 || jR1;
+            bool bL2 = (pEffective & BIT_L2) != 0 || pL2 > 0.35f;
+            bool bR2 = (pEffective & BIT_R2) != 0 || pR2 > 0.35f;
+
+            // Touch combo helpers so Crow Country's 2-button combat works smoothly on touchscreens:
+            bool touchAim = IsTouchActionHeld(8) || IsTouchActionHeld(21);
+            bool touchShoot = IsTouchActionHeld(7) || IsTouchActionHeld(20);
+            bool touchReload = IsTouchActionHeld(22);
+            if (touchShoot)
+            {
+                _shootHoldTime += Time.unscaledDeltaTime;
+            }
+            else
+            {
+                _shootHoldTime = 0f;
+            }
+            bool touchRaiseAuto = touchAim || touchShoot;
+            bool touchFireNow = touchShoot && (touchAim || _shootHoldTime >= 0.05f);
+            bool isAiming = bL1 || bL2 || touchRaiseAuto;
 
             // Respect device button letters matching Crow Country's official icon sheets:
             // Xbox (2) / PS (0): Down=A/×, Right=B/○, Left=X/□, Up=Y/△
@@ -724,21 +770,21 @@ namespace PaisCoronario.AndroidPort
             _frameAxes[4] = dx;
             _frameAxes[5] = dy;
 
-            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                  // Up Button
-            _frameButtons[1] = bA || IsTouchActionHeld(2);                                     // Down Button (Confirm)
-            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                // Left Button (Reload/Action)
-            _frameButtons[3] = bB || IsTouchActionHeld(4);                                     // Right Button (Cancel)
-            _frameButtons[4] = (pButtons & BIT_START) != 0 || jStart || IsTouchActionHeld(5);  // Start Button
-            _frameButtons[5] = (pButtons & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);// Middle Button
-            _frameButtons[6] = bR1 || IsTouchActionHeld(7);                                    // R Button
-            _frameButtons[7] = bL1 || IsTouchActionHeld(8);                                    // L Button
-            _frameButtons[8] = bR2 || IsTouchActionHeld(9);                                    // R2 Button
-            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                   // L2 Button
-            _frameButtons[10] = (pButtons & BIT_L3) != 0 || jL3;                               // L3
-            _frameButtons[11] = (pButtons & BIT_R3) != 0 || jR3;                               // R3
-            _frameButtons[12] = bR1 || bR2 || IsTouchActionHeld(20);                           // Combat Shoot
-            _frameButtons[13] = bL1 || bL2 || IsTouchActionHeld(21);                           // Combat Raise
-            _frameButtons[14] = leftBtn || IsTouchActionHeld(22);                              // Combat Reload
+            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                          // Up Button (Inventory/Switch)
+            _frameButtons[1] = bA || IsTouchActionHeld(2);                                             // Down Button (Confirm/Interact)
+            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                        // Left Button (Flashlight/Grenade)
+            _frameButtons[3] = bB || IsTouchActionHeld(4) || (touchReload && isAiming);                // Right Button (Cancel/Run, Reload when aiming)
+            _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || IsTouchActionHeld(5);        // Start Button (Pause)
+            _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);      // Middle Button (Map)
+            _frameButtons[6] = bR1 || touchFireNow;                                                    // R Button
+            _frameButtons[7] = bL1 || touchRaiseAuto;                                                  // L Button
+            _frameButtons[8] = bR2 || IsTouchActionHeld(9);                                            // R2 Button (Cam+)
+            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                           // L2 Button (Cam-)
+            _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                     // L3
+            _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                     // R3
+            _frameButtons[12] = bR1 || bR2 || touchFireNow;                                            // Combat Shoot
+            _frameButtons[13] = bL1 || bL2 || touchRaiseAuto;                                          // Combat Raise
+            _frameButtons[14] = touchReload || (isAiming && bB) || leftBtn;                            // Combat Reload
         }
 
         private void OnInputSourceUpdate()
@@ -809,7 +855,7 @@ namespace PaisCoronario.AndroidPort
 
         private void Update()
         {
-            if (Screen.width != _lastLayoutW || Screen.height != _lastLayoutH)
+            if (Screen.width != _lastLayoutW || Screen.height != _lastLayoutH || Screen.safeArea != _lastSafeArea)
             {
                 ApplyLayoutForAspect(Screen.width, Screen.height);
             }
