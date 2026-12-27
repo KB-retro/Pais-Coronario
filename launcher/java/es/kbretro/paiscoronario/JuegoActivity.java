@@ -1,12 +1,17 @@
 package es.kbretro.paiscoronario;
 
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -21,6 +26,9 @@ import android.widget.TextView;
 
 import com.unity3d.player.UnityPlayer;
 import com.unity3d.player.UnityPlayerActivity;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 
 /** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired,
  *  notificaciones de logros de Steam y menú rápido por secciones (estilo Ferrari-Chic). */
@@ -37,6 +45,10 @@ public class JuegoActivity extends UnityPlayerActivity {
     public static volatile float padR2 = 0f;
     public static volatile boolean padActivo = false;
     public static volatile int padLayoutAuto = 2; // 0=PS, 2=Xbox, 4=Nintendo (CrowCountry Control Mode)
+    private static volatile JuegoActivity instancia;
+    private static volatile long ultimaVibraMs = 0L;
+    private static volatile float ultimaVibraInt = 0f;
+    private static volatile boolean vibracionPrefCache = true;
 
     private static final int BIT_A = 1 << 0;
     private static final int BIT_B = 1 << 1;
@@ -56,6 +68,160 @@ public class JuegoActivity extends UnityPlayerActivity {
     private static final int BIT_DPAD_RIGHT = 1 << 15;
 
     private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos" };
+
+    /** Vibra tanto los mandos conectados como el motor interno del dispositivo (RG477M, Odin 2, móvil). */
+    public static void vibrar(float intensidad, float duracionSeg) {
+        vibrar(intensidad, duracionSeg, 0);
+    }
+
+    public static void vibrar(float intensidad, float duracionSeg, int motorIndex) {
+        JuegoActivity act = instancia;
+        if (act == null || !vibracionPrefCache) return;
+        float clamped = Math.max(0f, Math.min(1f, intensidad));
+        if (clamped <= 0.01f) {
+            detenerVibracion();
+            return;
+        }
+        // En motores únicos internos, distinguir ligeramente motor fuerte (0) y débil (1)
+        float scaled = (motorIndex == 1) ? Math.min(1f, Math.max(0.18f, clamped * 0.72f)) : clamped;
+        long durMs = (duracionSeg <= 0f) ? 250L : Math.max(18L, Math.min(2000L, Math.round(duracionSeg * 1000f)));
+        long now = SystemClock.uptimeMillis();
+        // Evitar saturar el motor si PlayMaker llama everyFrame con el mismo nivel
+        if (duracionSeg <= 0f && now - ultimaVibraMs < 110L && Math.abs(scaled - ultimaVibraInt) < 0.14f) {
+            return;
+        }
+        ultimaVibraMs = now;
+        ultimaVibraInt = scaled;
+        int amp = Math.max(32, Math.min(255, Math.round(scaled * 255f)));
+        int ampWeak = Math.max(24, Math.min(255, Math.round(clamped * 255f)));
+
+        // 1) Mandos físicos (USB / Bluetooth) con soporte de vibrador en InputDevice
+        try {
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d == null || d.isVirtual()) continue;
+                int src = d.getSources();
+                if ((src & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
+                        && (src & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) {
+                    continue;
+                }
+                if (Build.VERSION.SDK_INT >= 31) {
+                    VibratorManager vm = d.getVibratorManager();
+                    if (vm != null) {
+                        int[] vids = vm.getVibratorIds();
+                        if (vids != null && vids.length >= 2) {
+                            int idx = (motorIndex == 1) ? 1 : 0;
+                            Vibrator mv = vm.getVibrator(vids[idx]);
+                            dispararVibrador(mv, durMs, idx == 1 ? ampWeak : amp);
+                        } else if (vids != null && vids.length == 1) {
+                            dispararVibrador(vm.getVibrator(vids[0]), durMs, amp);
+                        } else {
+                            dispararVibrador(vm.getDefaultVibrator(), durMs, amp);
+                        }
+                    }
+                } else {
+                    @SuppressWarnings("deprecation")
+                    Vibrator dv = d.getVibrator();
+                    dispararVibrador(dv, durMs, amp);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 2) Motor interno del sistema (imprescindible en consolas como Anbernic RG477M / Odin 2 / Retroid)
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager svm = (VibratorManager) act.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (svm != null) {
+                    dispararVibrador(svm.getDefaultVibrator(), durMs, amp);
+                }
+            } else {
+                @SuppressWarnings("deprecation")
+                Vibrator sv = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+                dispararVibrador(sv, durMs, amp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void dispararVibrador(Vibrator v, long durMs, int amp) {
+        if (v == null || !v.hasVibrator()) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                int effAmp = v.hasAmplitudeControl() ? amp : VibrationEffect.DEFAULT_AMPLITUDE;
+                v.vibrate(VibrationEffect.createOneShot(durMs, effAmp));
+            } else {
+                v.vibrate(durMs);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void detenerVibracion() {
+        JuegoActivity act = instancia;
+        ultimaVibraMs = 0L;
+        ultimaVibraInt = 0f;
+        try {
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d == null || d.isVirtual()) continue;
+                int src = d.getSources();
+                if ((src & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
+                        && (src & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) {
+                    continue;
+                }
+                if (Build.VERSION.SDK_INT >= 31) {
+                    VibratorManager vm = d.getVibratorManager();
+                    if (vm != null) vm.cancel();
+                } else {
+                    @SuppressWarnings("deprecation")
+                    Vibrator dv = d.getVibrator();
+                    if (dv != null && dv.hasVibrator()) dv.cancel();
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (act == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager svm = (VibratorManager) act.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (svm != null) svm.cancel();
+            } else {
+                @SuppressWarnings("deprecation")
+                Vibrator sv = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+                if (sv != null && sv.hasVibrator()) sv.cancel();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** Lee los bytes originales de un PNG en res/drawable-nodpi para cargarlo en Texture2D desde Unity. */
+    public static byte[] leerDrawableBytes(String nombre) {
+        JuegoActivity act = instancia;
+        if (act == null || nombre == null || nombre.isEmpty()) return null;
+        try {
+            int resId = act.getResources().getIdentifier(nombre, "drawable", act.getPackageName());
+            if (resId == 0) return null;
+            try (InputStream in = act.getResources().openRawResource(resId);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream(32768)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    out.write(buf, 0, n);
+                }
+                return out.toByteArray();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Permite abrir el menú rápido desde el botón táctil de ajustes. */
+    public static void abrirMenuDesdeUnity() {
+        JuegoActivity act = instancia;
+        if (act == null) return;
+        act.runOnUiThread(() -> {
+            if (!act.menuAbierto) {
+                act.abrirMenu();
+            }
+        });
+    }
 
     static int detectarControlModeDispositivo() {
         StringBuilder sb = new StringBuilder();
@@ -155,6 +321,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        instancia = this;
+        vibracionPrefCache = Ajustes.vibracion(this);
         resetPadState();
         padActivo = Estilo.hayMando();
         padLayoutAuto = detectarControlModeDispositivo();
@@ -165,12 +333,15 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     @Override
     protected void onDestroy() {
+        detenerVibracion();
+        if (instancia == this) instancia = null;
         Logros.oyente = null;
         super.onDestroy();
     }
 
     @Override
     protected void onPause() {
+        detenerVibracion();
         resetPadState();
         super.onPause();
     }
@@ -179,6 +350,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            vibracionPrefCache = Ajustes.vibracion(this);
             padActivo = Estilo.hayMando();
             padLayoutAuto = detectarControlModeDispositivo();
             Estilo.pantallaCompleta(this);
@@ -365,6 +537,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         seccionMenu = 0;
         filaIndice = 0;
         ultimoMovStickMs = 0L;
+        detenerVibracion();
         resetPadState();
         pintarSeccionMenu();
         if (overlayMenu != null) {
@@ -552,6 +725,19 @@ public class JuegoActivity extends UnityPlayerActivity {
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(3, Ajustes.padLayout(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setPadLayout(JuegoActivity.this, v); notificarUnity(); }
+                        });
+                filaOpcion("Vibración",
+                        new String[] { "No", "Sí" },
+                        new Valor() {
+                            public int leer() { return Ajustes.vibracion(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) {
+                                boolean on = (v == 1);
+                                Ajustes.setVibracion(JuegoActivity.this, on);
+                                vibracionPrefCache = on;
+                                if (on) vibrar(0.45f, 0.06f, 0);
+                                else detenerVibracion();
+                                notificarUnity();
+                            }
                         });
                 break;
 

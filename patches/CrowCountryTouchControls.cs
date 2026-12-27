@@ -111,6 +111,57 @@ namespace PaisCoronario.AndroidPort
         }
     }
 
+    /// <summary>
+    /// Universal Android vibration bridge (gamepads + internal handheld motors like RG477M / Odin 2).
+    /// Respects the PC_Vibrate launcher/quick-menu toggle inside JuegoActivity.
+    /// </summary>
+    public static class AndroidHaptics
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private static AndroidJavaClass _juegoCls;
+        private static bool _initFailed;
+
+        private static void Ensure()
+        {
+            if (_juegoCls != null || _initFailed) return;
+            try
+            {
+                _juegoCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+            }
+            catch (Exception)
+            {
+                _initFailed = true;
+            }
+        }
+#endif
+
+        public static void Vibrate(float intensity, float durationSeconds, int motorIndex = 0)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            Ensure();
+            if (_juegoCls == null) return;
+            try
+            {
+                _juegoCls.CallStatic("vibrar", intensity, durationSeconds, motorIndex);
+            }
+            catch (Exception) { }
+#endif
+        }
+
+        public static void Stop()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            Ensure();
+            if (_juegoCls == null) return;
+            try
+            {
+                _juegoCls.CallStatic("detenerVibracion");
+            }
+            catch (Exception) { }
+#endif
+        }
+    }
+
     [DefaultExecutionOrder(-1000)]
     public class CrowCountryTouchControls : MonoBehaviour
     {
@@ -154,12 +205,36 @@ namespace PaisCoronario.AndroidPort
             public int SecondaryActionId;
             public Vector2 NormPos;
             public float RadiusFrac;
+            public float WidthFrac;    // > 0 for rectangular pill/plate buttons
+            public float HeightFrac;
+            public bool IsQuickMenu;   // Triggers JuegoActivity.abrirMenuDesdeUnity() on tap
+            public bool HideIfIcon;    // Only draw label when icon texture unavailable
+            public string IconName;
+            public Texture2D IconTex;
+            public int PlateHalf;      // -1 = full/circle, 0 = left half of wide plate, 1 = right half
             public bool Held;
+            public bool WasHeld;
             public int FingerId;
         }
 
         private TouchBtn[] _buttons;
+        private Vector2 _stickNormPos = new Vector2(0.135f, 0.72f);
+        private float _stickRadiusFrac = 0.135f;
+        private int _lastLayoutW = -1;
+        private int _lastLayoutH = -1;
+
         private Texture2D _circleTex;
+        private Texture2D _pillTex;
+        private Texture2D _stickBaseTex;
+        private Texture2D _stickKnobTex;
+        private Texture2D _mapInvPlateTex;
+        private Texture2D _pausePlateTex;
+        private Texture2D _interactTex;
+        private Texture2D _runTex;
+        private Texture2D _reloadTex;
+        private Texture2D _shootTex;
+        private Texture2D _lanternTex;
+        private bool _iconsLoaded;
         private GUIStyle _labelStyle;
 
         // Rewired reflection bridge (works cleanly even in Boot-only UnityProject without Rewired_Core.dll)
@@ -182,8 +257,9 @@ namespace PaisCoronario.AndroidPort
         private void Awake()
         {
             RefreshPrefs();
-            InitButtons();
             InitJavaBridge();
+            InitButtons();
+            ApplyLayoutForAspect(Screen.width, Screen.height);
             InitRewiredTypes();
             RefreshGamepadPresence();
         }
@@ -201,6 +277,17 @@ namespace PaisCoronario.AndroidPort
         private void OnDestroy()
         {
             UnsubscribeRewired();
+            DestroyTex(ref _circleTex);
+            DestroyTex(ref _pillTex);
+            DestroyTex(ref _stickBaseTex);
+            DestroyTex(ref _stickKnobTex);
+            DestroyTex(ref _mapInvPlateTex);
+            DestroyTex(ref _pausePlateTex);
+            DestroyTex(ref _interactTex);
+            DestroyTex(ref _runTex);
+            DestroyTex(ref _reloadTex);
+            DestroyTex(ref _shootTex);
+            DestroyTex(ref _lanternTex);
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_juegoActivityClass != null)
             {
@@ -208,6 +295,15 @@ namespace PaisCoronario.AndroidPort
                 _juegoActivityClass = null;
             }
 #endif
+        }
+
+        private static void DestroyTex(ref Texture2D tex)
+        {
+            if (tex != null)
+            {
+                Destroy(tex);
+                tex = null;
+            }
         }
 
         public void RefreshPrefs()
@@ -220,19 +316,94 @@ namespace PaisCoronario.AndroidPort
 
         private void InitButtons()
         {
+            // Order matters for hit-testing priority (primary & top buttons checked cleanly)
             _buttons = new TouchBtn[]
             {
-                new TouchBtn { Label = "A",     ActionId = 2,  SecondaryActionId = -1, NormPos = new Vector2(0.86f, 0.80f), RadiusFrac = 0.065f, FingerId = -1 },
-                new TouchBtn { Label = "B",     ActionId = 4,  SecondaryActionId = -1, NormPos = new Vector2(0.93f, 0.67f), RadiusFrac = 0.060f, FingerId = -1 },
-                new TouchBtn { Label = "X",     ActionId = 3,  SecondaryActionId = 22, NormPos = new Vector2(0.79f, 0.67f), RadiusFrac = 0.060f, FingerId = -1 },
-                new TouchBtn { Label = "Y",     ActionId = 0,  SecondaryActionId = -1, NormPos = new Vector2(0.86f, 0.54f), RadiusFrac = 0.060f, FingerId = -1 },
-                new TouchBtn { Label = "AIM",   ActionId = 8,  SecondaryActionId = 21, NormPos = new Vector2(0.10f, 0.24f), RadiusFrac = 0.060f, FingerId = -1 },
-                new TouchBtn { Label = "FIRE",  ActionId = 7,  SecondaryActionId = 20, NormPos = new Vector2(0.90f, 0.24f), RadiusFrac = 0.065f, FingerId = -1 },
-                new TouchBtn { Label = "CAM-",  ActionId = 10, SecondaryActionId = -1, NormPos = new Vector2(0.20f, 0.16f), RadiusFrac = 0.050f, FingerId = -1 },
-                new TouchBtn { Label = "CAM+",  ActionId = 9,  SecondaryActionId = -1, NormPos = new Vector2(0.80f, 0.16f), RadiusFrac = 0.050f, FingerId = -1 },
-                new TouchBtn { Label = "MAP",   ActionId = 6,  SecondaryActionId = -1, NormPos = new Vector2(0.42f, 0.08f), RadiusFrac = 0.045f, FingerId = -1 },
-                new TouchBtn { Label = "PAUSE", ActionId = 5,  SecondaryActionId = -1, NormPos = new Vector2(0.58f, 0.08f), RadiusFrac = 0.045f, FingerId = -1 },
+                // 0: Interact / Confirm (large blue steel circle: hand + magnifier)
+                new TouchBtn { Label = "A",     ActionId = 2,  SecondaryActionId = -1, IconName = "pad_interact", HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 1: Run / Cancel (amber circle: running boot)
+                new TouchBtn { Label = "B",     ActionId = 4,  SecondaryActionId = -1, IconName = "pad_run",      HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 2: Reload / Weapon (amber circle: revolver)
+                new TouchBtn { Label = "X",     ActionId = 3,  SecondaryActionId = 22, IconName = "pad_reload",   HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 3: Shoot / Fire (red glowing circle: crosshair)
+                new TouchBtn { Label = "FIRE",  ActionId = 7,  SecondaryActionId = 20, IconName = "pad_shoot",    HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 4: Aim / Raise / Flashlight (amber circle: lantern — above left stick for simultaneous aim+shoot!)
+                new TouchBtn { Label = "AIM",   ActionId = 8,  SecondaryActionId = 21, IconName = "pad_lantern",  HideIfIcon = true,  PlateHalf = -1, FingerId = -1 },
+                // 5: Map (left half of pad_map_inv wide plate)
+                new TouchBtn { Label = "MAP",   ActionId = 6,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 0,  FingerId = -1 },
+                // 6: Inventory / Up (right half of pad_map_inv wide plate)
+                new TouchBtn { Label = "INV",   ActionId = 0,  SecondaryActionId = -1, IconName = "pad_map_inv",  HideIfIcon = true,  PlateHalf = 1,  FingerId = -1 },
+                // 7: Pause (left half of pad_pause wide plate)
+                new TouchBtn { Label = "PAUSE", ActionId = 5,  SecondaryActionId = -1, IconName = "pad_pause",    HideIfIcon = true,  PlateHalf = 0,  FingerId = -1 },
+                // 8: Quick Menu gear (right half of pad_pause wide plate)
+                new TouchBtn { Label = "MENU",  ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",    HideIfIcon = true,  PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
+                // 9 & 10: Compact camera rotate pills (L2 / R2)
+                new TouchBtn { Label = "CAM-",  ActionId = 10, SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Label = "CAM+",  ActionId = 9,  SecondaryActionId = -1, IconName = null,           HideIfIcon = false, PlateHalf = -1, FingerId = -1 },
             };
+        }
+
+        private void ApplyLayoutForAspect(int screenW, int screenH)
+        {
+            if (_buttons == null || _buttons.Length < 11) return;
+            if (screenW <= 0 || screenH <= 0) return;
+            _lastLayoutW = screenW;
+            _lastLayoutH = screenH;
+
+            float aspect = (float)screenW / Mathf.Max(1, screenH);
+            bool is43 = aspect < 1.5f;
+
+            // Plate aspect ratio matches pad_map_inv.png & pad_pause.png (240x140 = 1.714)
+            if (is43)
+            {
+                // 4:3 compact outer-edge layout: leaves the central playfield wide open
+                _stickNormPos = new Vector2(0.155f, 0.770f);
+                _stickRadiusFrac = 0.118f;
+
+                _buttons[0].NormPos = new Vector2(0.875f, 0.790f); _buttons[0].RadiusFrac = 0.082f; // Interact
+                _buttons[1].NormPos = new Vector2(0.695f, 0.835f); _buttons[1].RadiusFrac = 0.059f; // Run
+                _buttons[2].NormPos = new Vector2(0.745f, 0.615f); _buttons[2].RadiusFrac = 0.057f; // Reload
+                _buttons[3].NormPos = new Vector2(0.895f, 0.525f); _buttons[3].RadiusFrac = 0.067f; // Shoot
+                _buttons[4].NormPos = new Vector2(0.105f, 0.420f); _buttons[4].RadiusFrac = 0.060f; // Lantern/Aim
+
+                float plateH = 0.080f;
+                float plateW = plateH * (240f / 140f);
+                // Map/Inv split plate (top-left of center)
+                _buttons[5].NormPos = new Vector2(0.340f, 0.085f); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
+                _buttons[6].NormPos = new Vector2(0.340f, 0.085f); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
+                // Pause/Gear split plate (top-right of center)
+                _buttons[7].NormPos = new Vector2(0.660f, 0.085f); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
+                _buttons[8].NormPos = new Vector2(0.660f, 0.085f); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
+
+                // Compact camera rotation pills near upper corners
+                _buttons[9].NormPos  = new Vector2(0.095f, 0.165f); _buttons[9].WidthFrac = 0.115f; _buttons[9].HeightFrac = 0.056f;
+                _buttons[10].NormPos = new Vector2(0.905f, 0.165f); _buttons[10].WidthFrac = 0.115f; _buttons[10].HeightFrac = 0.056f;
+            }
+            else
+            {
+                // 16:9 / 20:9 ergonomic widescreen layout with generous corner spacing
+                _stickNormPos = new Vector2(0.135f, 0.720f);
+                _stickRadiusFrac = 0.135f;
+
+                _buttons[0].NormPos = new Vector2(0.865f, 0.775f); _buttons[0].RadiusFrac = 0.095f; // Interact
+                _buttons[1].NormPos = new Vector2(0.735f, 0.805f); _buttons[1].RadiusFrac = 0.068f; // Run
+                _buttons[2].NormPos = new Vector2(0.775f, 0.565f); _buttons[2].RadiusFrac = 0.066f; // Reload
+                _buttons[3].NormPos = new Vector2(0.895f, 0.495f); _buttons[3].RadiusFrac = 0.078f; // Shoot
+                _buttons[4].NormPos = new Vector2(0.095f, 0.340f); _buttons[4].RadiusFrac = 0.068f; // Lantern/Aim
+
+                float plateH = 0.095f;
+                float plateW = plateH * (240f / 140f);
+                // Map/Inv split plate (top-center-left)
+                _buttons[5].NormPos = new Vector2(0.380f, 0.092f); _buttons[5].WidthFrac = plateW; _buttons[5].HeightFrac = plateH;
+                _buttons[6].NormPos = new Vector2(0.380f, 0.092f); _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
+                // Pause/Gear split plate (top-center-right)
+                _buttons[7].NormPos = new Vector2(0.620f, 0.092f); _buttons[7].WidthFrac = plateW; _buttons[7].HeightFrac = plateH;
+                _buttons[8].NormPos = new Vector2(0.620f, 0.092f); _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
+
+                // Compact camera rotation pills near upper corners
+                _buttons[9].NormPos  = new Vector2(0.085f, 0.135f); _buttons[9].WidthFrac = 0.125f; _buttons[9].HeightFrac = 0.060f;
+                _buttons[10].NormPos = new Vector2(0.915f, 0.135f); _buttons[10].WidthFrac = 0.125f; _buttons[10].HeightFrac = 0.060f;
+            }
         }
 
         private void InitJavaBridge()
@@ -454,7 +625,7 @@ namespace PaisCoronario.AndroidPort
 
         private bool IsTouchActionHeld(int actionId)
         {
-            if (_buttons == null) return false;
+            if (actionId < 0 || _buttons == null) return false;
             for (int i = 0; i < _buttons.Length; i++)
             {
                 if (_buttons[i].Held && (_buttons[i].ActionId == actionId || _buttons[i].SecondaryActionId == actionId))
@@ -638,6 +809,11 @@ namespace PaisCoronario.AndroidPort
 
         private void Update()
         {
+            if (Screen.width != _lastLayoutW || Screen.height != _lastLayoutH)
+            {
+                ApplyLayoutForAspect(Screen.width, Screen.height);
+            }
+
             if (!_rewiredSubscribed)
             {
                 TrySubscribeRewired();
@@ -668,14 +844,50 @@ namespace PaisCoronario.AndroidPort
             AndroidInputBridge.UpdateFrame(_frameButtons, _frameAxes);
         }
 
+        private Rect GetButtonDrawRect(in TouchBtn btn, float w, float h, float minDim)
+        {
+            Vector2 bc = new Vector2(btn.NormPos.x * w, btn.NormPos.y * h);
+            if (btn.WidthFrac > 0f && btn.HeightFrac > 0f)
+            {
+                float pw = btn.WidthFrac * minDim;
+                float ph = btn.HeightFrac * minDim;
+                if (btn.PlateHalf == 0)
+                {
+                    return new Rect(bc.x - pw * 0.5f, bc.y - ph * 0.5f, pw * 0.5f, ph);
+                }
+                if (btn.PlateHalf == 1)
+                {
+                    return new Rect(bc.x, bc.y - ph * 0.5f, pw * 0.5f, ph);
+                }
+                return new Rect(bc.x - pw * 0.5f, bc.y - ph * 0.5f, pw, ph);
+            }
+            float br = btn.RadiusFrac * minDim;
+            return new Rect(bc.x - br, bc.y - br, br * 2f, br * 2f);
+        }
+
+        private bool HitTestButton(in TouchBtn btn, Vector2 guiPos, float w, float h, float minDim)
+        {
+            if (btn.WidthFrac > 0f && btn.HeightFrac > 0f)
+            {
+                Rect r = GetButtonDrawRect(btn, w, h, minDim);
+                float padX = r.width * 0.08f;
+                float padY = r.height * 0.16f;
+                return guiPos.x >= r.xMin - padX && guiPos.x <= r.xMax + padX
+                    && guiPos.y >= r.yMin - padY && guiPos.y <= r.yMax + padY;
+            }
+            Vector2 bc = new Vector2(btn.NormPos.x * w, btn.NormPos.y * h);
+            float br = btn.RadiusFrac * minDim;
+            return Vector2.Distance(guiPos, bc) <= br * 1.15f;
+        }
+
         private void ProcessTouches()
         {
             float w = Screen.width;
             float h = Screen.height;
             float minDim = Mathf.Min(w, h);
 
-            Vector2 stickDefault = new Vector2(w * 0.14f, h * 0.72f);
-            float stickRadius = minDim * 0.13f;
+            Vector2 stickDefault = new Vector2(w * _stickNormPos.x, h * _stickNormPos.y);
+            float stickRadius = minDim * _stickRadiusFrac;
 
             if (!_touchVisible)
             {
@@ -683,6 +895,7 @@ namespace PaisCoronario.AndroidPort
                 _stickValue = Vector2.zero;
                 for (int i = 0; i < _buttons.Length; i++)
                 {
+                    _buttons[i].WasHeld = false;
                     _buttons[i].Held = false;
                     _buttons[i].FingerId = -1;
                 }
@@ -691,6 +904,7 @@ namespace PaisCoronario.AndroidPort
 
             bool stickSeen = false;
             var btnSeen = new bool[_buttons.Length];
+            bool openQuickMenu = false;
 
             for (int t = 0; t < Input.touchCount; t++)
             {
@@ -702,14 +916,20 @@ namespace PaisCoronario.AndroidPort
                     bool claimed = false;
                     for (int i = 0; i < _buttons.Length; i++)
                     {
-                        Vector2 bCenter = new Vector2(_buttons[i].NormPos.x * w, _buttons[i].NormPos.y * h);
-                        float bRad = _buttons[i].RadiusFrac * minDim;
-                        if (_buttons[i].FingerId == -1 && Vector2.Distance(guiPos, bCenter) <= bRad * 1.15f)
+                        if (_buttons[i].FingerId == -1 && HitTestButton(_buttons[i], guiPos, w, h, minDim))
                         {
                             _buttons[i].FingerId = touch.fingerId;
                             _buttons[i].Held = true;
                             btnSeen[i] = true;
                             claimed = true;
+                            if (!_buttons[i].WasHeld)
+                            {
+                                AndroidHaptics.Vibrate(0.28f, 0.022f, 0);
+                                if (_buttons[i].IsQuickMenu)
+                                {
+                                    openQuickMenu = true;
+                                }
+                            }
                             break;
                         }
                     }
@@ -752,11 +972,77 @@ namespace PaisCoronario.AndroidPort
                     _buttons[i].FingerId = -1;
                     _buttons[i].Held = false;
                 }
+                _buttons[i].WasHeld = _buttons[i].Held;
             }
+
+            if (openQuickMenu)
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (_juegoActivityClass != null)
+                {
+                    try { _juegoActivityClass.CallStatic("abrirMenuDesdeUnity"); } catch (Exception) { }
+                }
+#endif
+            }
+        }
+
+        private Texture2D LoadDrawableTexture(string resName)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_juegoActivityClass == null || string.IsNullOrEmpty(resName)) return null;
+            try
+            {
+                sbyte[] raw = _juegoActivityClass.CallStatic<sbyte[]>("leerDrawableBytes", resName);
+                if (raw == null || raw.Length == 0) return null;
+                byte[] bytes = new byte[raw.Length];
+                Buffer.BlockCopy(raw, 0, bytes, 0, raw.Length);
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (tex.LoadImage(bytes, false))
+                {
+                    tex.wrapMode = TextureWrapMode.Clamp;
+                    tex.filterMode = FilterMode.Bilinear;
+                    return tex;
+                }
+                Destroy(tex);
+            }
+            catch (Exception) { }
+#endif
+            return null;
         }
 
         private void EnsureGuiResources()
         {
+            if (!_iconsLoaded)
+            {
+                _iconsLoaded = true;
+                _stickBaseTex = LoadDrawableTexture("pad_stick_base");
+                _stickKnobTex = LoadDrawableTexture("pad_stick_knob");
+                _mapInvPlateTex = LoadDrawableTexture("pad_map_inv");
+                _pausePlateTex = LoadDrawableTexture("pad_pause");
+                _interactTex = LoadDrawableTexture("pad_interact");
+                _runTex = LoadDrawableTexture("pad_run");
+                _reloadTex = LoadDrawableTexture("pad_reload");
+                _shootTex = LoadDrawableTexture("pad_shoot");
+                _lanternTex = LoadDrawableTexture("pad_lantern");
+
+                if (_buttons != null)
+                {
+                    for (int i = 0; i < _buttons.Length; i++)
+                    {
+                        switch (_buttons[i].IconName)
+                        {
+                            case "pad_interact": _buttons[i].IconTex = _interactTex; break;
+                            case "pad_run":      _buttons[i].IconTex = _runTex; break;
+                            case "pad_reload":   _buttons[i].IconTex = _reloadTex; break;
+                            case "pad_shoot":    _buttons[i].IconTex = _shootTex; break;
+                            case "pad_lantern":  _buttons[i].IconTex = _lanternTex; break;
+                            case "pad_map_inv":  _buttons[i].IconTex = _mapInvPlateTex; break;
+                            case "pad_pause":    _buttons[i].IconTex = _pausePlateTex; break;
+                        }
+                    }
+                }
+            }
+
             if (_circleTex == null)
             {
                 const int size = 64;
@@ -777,13 +1063,34 @@ namespace PaisCoronario.AndroidPort
                 _circleTex.SetPixels32(cols);
                 _circleTex.Apply();
             }
+
+            if (_pillTex == null)
+            {
+                const int pw = 64, ph = 32;
+                _pillTex = new Texture2D(pw, ph, TextureFormat.RGBA32, false);
+                var cols = new Color32[pw * ph];
+                for (int y = 0; y < ph; y++)
+                {
+                    for (int x = 0; x < pw; x++)
+                    {
+                        bool border = (x <= 2 || x >= pw - 3 || y <= 2 || y >= ph - 3);
+                        cols[y * pw + x] = border
+                            ? new Color32(180, 128, 72, 235)
+                            : new Color32(30, 38, 46, 195);
+                    }
+                }
+                _pillTex.SetPixels32(cols);
+                _pillTex.Apply();
+                _pillTex.wrapMode = TextureWrapMode.Clamp;
+            }
+
             if (_labelStyle == null)
             {
                 _labelStyle = new GUIStyle(GUI.skin.label)
                 {
                     alignment = TextAnchor.MiddleCenter,
                     fontStyle = FontStyle.Bold,
-                    normal = { textColor = Color.white }
+                    normal = { textColor = new Color(0.95f, 0.84f, 0.62f, 1f) }
                 };
             }
         }
@@ -796,25 +1103,77 @@ namespace PaisCoronario.AndroidPort
             float w = Screen.width;
             float h = Screen.height;
             float minDim = Mathf.Min(w, h);
-            _labelStyle.fontSize = Mathf.Max(14, Mathf.RoundToInt(minDim * 0.028f));
+            _labelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(minDim * 0.022f));
 
-            Vector2 stickCenter = _stickFingerId != -1 ? _stickCenter : new Vector2(w * 0.14f, h * 0.72f);
-            float stickR = minDim * 0.13f;
-            GUI.color = new Color(1f, 1f, 1f, _stickFingerId != -1 ? 0.85f : 0.28f);
-            GUI.DrawTexture(new Rect(stickCenter.x - stickR, stickCenter.y - stickR, stickR * 2f, stickR * 2f), _circleTex);
+            // Virtual analog stick (rusted steel directional ring + metallic knob)
+            Vector2 stickCenter = _stickFingerId != -1 ? _stickCenter : new Vector2(w * _stickNormPos.x, h * _stickNormPos.y);
+            float stickR = minDim * _stickRadiusFrac;
+            float stickAlpha = _stickFingerId != -1 ? 0.96f : 0.72f;
+            GUI.color = new Color(1f, 1f, 1f, stickAlpha);
+            Texture2D baseTex = _stickBaseTex != null ? _stickBaseTex : _circleTex;
+            GUI.DrawTexture(new Rect(stickCenter.x - stickR, stickCenter.y - stickR, stickR * 2f, stickR * 2f), baseTex, ScaleMode.ScaleToFit);
 
-            Vector2 knobPos = stickCenter + new Vector2(_stickValue.x, -_stickValue.y) * (stickR * 0.55f);
-            float knobR = stickR * 0.42f;
-            GUI.DrawTexture(new Rect(knobPos.x - knobR, knobPos.y - knobR, knobR * 2f, knobR * 2f), _circleTex);
+            Vector2 knobPos = stickCenter + new Vector2(_stickValue.x, -_stickValue.y) * (stickR * 0.44f);
+            float knobR = stickR * (_stickKnobTex != null ? 0.44f : 0.40f);
+            Texture2D knobTex = _stickKnobTex != null ? _stickKnobTex : _circleTex;
+            GUI.DrawTexture(new Rect(knobPos.x - knobR, knobPos.y - knobR, knobR * 2f, knobR * 2f), knobTex, ScaleMode.ScaleToFit);
 
+            // Buttons & wide split plates
             for (int i = 0; i < _buttons.Length; i++)
             {
-                Vector2 bc = new Vector2(_buttons[i].NormPos.x * w, _buttons[i].NormPos.y * h);
-                float br = _buttons[i].RadiusFrac * minDim;
-                GUI.color = new Color(1f, 1f, 1f, _buttons[i].Held ? 1.0f : 0.28f);
-                var rect = new Rect(bc.x - br, bc.y - br, br * 2f, br * 2f);
-                GUI.DrawTexture(rect, _circleTex);
-                GUI.Label(rect, _buttons[i].Label, _labelStyle);
+                ref TouchBtn btn = ref _buttons[i];
+
+                // Draw each wide plate once (when PlateHalf == 0) using full plate bounds, then highlight pressed half
+                if (btn.PlateHalf == 0 && btn.IconTex != null)
+                {
+                    float pw = btn.WidthFrac * minDim;
+                    float ph = btn.HeightFrac * minDim;
+                    Vector2 bc = new Vector2(btn.NormPos.x * w, btn.NormPos.y * h);
+                    var fullRect = new Rect(bc.x - pw * 0.5f, bc.y - ph * 0.5f, pw, ph);
+                    bool rightHeld = (i + 1 < _buttons.Length && _buttons[i + 1].PlateHalf == 1 && _buttons[i + 1].Held);
+                    float a = (btn.Held || rightHeld) ? 1.0f : 0.78f;
+                    GUI.color = new Color(1f, 1f, 1f, a);
+                    GUI.DrawTexture(fullRect, btn.IconTex, ScaleMode.ScaleToFit);
+                    if (btn.Held)
+                    {
+                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                        GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                    }
+                    else if (rightHeld)
+                    {
+                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                        GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                    }
+                    continue;
+                }
+                if (btn.PlateHalf == 1 && btn.IconTex != null)
+                {
+                    continue;
+                }
+
+                // Circular icon buttons or compact CAM-/CAM+ pills (or fallback rects if icon unavailable)
+                Rect rect = GetButtonDrawRect(btn, w, h, minDim);
+                if (btn.Held)
+                {
+                    float expand = btn.WidthFrac > 0f ? 1.04f : 1.07f;
+                    Vector2 center = rect.center;
+                    rect = new Rect(center.x - rect.width * 0.5f * expand, center.y - rect.height * 0.5f * expand,
+                                    rect.width * expand, rect.height * expand);
+                }
+
+                if (btn.IconTex != null)
+                {
+                    float a = btn.Held ? 1.0f : 0.80f;
+                    GUI.color = btn.Held ? new Color(1.0f, 0.96f, 0.88f, a) : new Color(1f, 1f, 1f, a);
+                    GUI.DrawTexture(rect, btn.IconTex, ScaleMode.ScaleToFit);
+                }
+                else
+                {
+                    float a = btn.Held ? 0.95f : 0.62f;
+                    GUI.color = new Color(1f, 1f, 1f, a);
+                    GUI.DrawTexture(rect, btn.WidthFrac > 0f ? _pillTex : _circleTex);
+                    GUI.Label(rect, btn.Label, _labelStyle);
+                }
             }
             GUI.color = Color.white;
         }

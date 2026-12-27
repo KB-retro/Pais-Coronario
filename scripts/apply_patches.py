@@ -763,6 +763,172 @@ namespace Code.com.sfbgames.crowcountry
     if patched_actions:
         print(f"Patched {patched_actions} PlayMaker input actions with AndroidInputBridge.")
 
+    # 11. Patch Rewired PlayMaker vibration actions (Assembly-CSharp-firstpass) + DeviceVibrate.cs (Assembly-CSharp)
+    #     so both external gamepad motors and internal console motors (e.g. Anbernic RG477M / Odin 2) rumble.
+    #     NOTE: Keep RewiredAndroidHaptics self-contained inside Assembly-CSharp-firstpass to avoid cross-assembly refs.
+    rw_pm_dir = os.path.join(assets, "Plugins", "Assembly-CSharp-firstpass", "Rewired", "Integration", "PlayMaker")
+
+    rw_set_vib_path = os.path.join(rw_pm_dir, "RewiredJoystickSetVibration.cs")
+    if os.path.isfile(rw_set_vib_path):
+        with open(rw_set_vib_path, "r", encoding="utf-8") as f:
+            sv_txt = f.read()
+        if "PAIS_CORONARIO_HAPTICS" not in sv_txt:
+            target = (
+                "\tprotected override void DoUpdate()\n"
+                "\t{\n"
+                "\t\tif (HasJoystick && motorIndex.Value >= 0)\n"
+                "\t\t{\n"
+                "\t\t\tmotorLevel.Value = Mathf.Clamp01(motorLevel.Value);\n"
+                "\t\t\tif (Joystick.supportsVibration && motorIndex.Value < Joystick.vibrationMotorCount)\n"
+                "\t\t\t{\n"
+                "\t\t\t\tJoystick.SetVibration(motorIndex.Value, motorLevel.Value, duration.Value, stopOtherMotors.Value);\n"
+                "\t\t\t}\n"
+                "\t\t}\n"
+                "\t}"
+            )
+            repl = (
+                "\tprotected override void DoUpdate()\n"
+                "\t{\n"
+                "\t\tif (motorIndex.Value < 0)\n"
+                "\t\t{\n"
+                "\t\t\treturn;\n"
+                "\t\t}\n"
+                "\t\tmotorLevel.Value = Mathf.Clamp01(motorLevel.Value);\n"
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\tRewiredAndroidHaptics.SetVibration(motorLevel.Value, duration.Value, motorIndex.Value);\n"
+                "#endif\n"
+                "\t\tif (HasJoystick && Joystick.supportsVibration && motorIndex.Value < Joystick.vibrationMotorCount)\n"
+                "\t\t{\n"
+                "\t\t\tJoystick.SetVibration(motorIndex.Value, motorLevel.Value, duration.Value, stopOtherMotors.Value);\n"
+                "\t\t}\n"
+                "\t}"
+            )
+            helper = (
+                "\n#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "internal static class RewiredAndroidHaptics\n"
+                "{\n"
+                "\tprivate static UnityEngine.AndroidJavaClass _cls;\n"
+                "\tprivate static bool _failed;\n"
+                "\tprivate static void Ensure()\n"
+                "\t{\n"
+                "\t\tif (_cls != null || _failed) return;\n"
+                "\t\ttry { _cls = new UnityEngine.AndroidJavaClass(\"es.kbretro.paiscoronario.JuegoActivity\"); }\n"
+                "\t\tcatch { _failed = true; }\n"
+                "\t}\n"
+                "\tpublic static void SetVibration(float level, float durationSec, int motorIndex)\n"
+                "\t{\n"
+                "\t\tEnsure();\n"
+                "\t\tif (_cls == null) return;\n"
+                "\t\ttry { _cls.CallStatic(\"vibrar\", level, durationSec, motorIndex); } catch { }\n"
+                "\t}\n"
+                "\tpublic static void Stop()\n"
+                "\t{\n"
+                "\t\tEnsure();\n"
+                "\t\tif (_cls == null) return;\n"
+                "\t\ttry { _cls.CallStatic(\"detenerVibracion\"); } catch { }\n"
+                "\t}\n"
+                "}\n"
+                "#endif\n"
+            )
+            if target in sv_txt:
+                new_sv = "// PAIS_CORONARIO_HAPTICS\n" + sv_txt.replace(target, repl, 1) + helper
+                with open(rw_set_vib_path, "w", encoding="utf-8") as f:
+                    f.write(new_sv)
+                print("Patched RewiredJoystickSetVibration.cs with RewiredAndroidHaptics.")
+            else:
+                # Fallback regex for braced / whitespace variants
+                pat = re.compile(
+                    r"protected\s+override\s+void\s+DoUpdate\s*\(\s*\)\s*\{[^}]*?Joystick\.SetVibration\([^;]+;\s*\}\s*\}\s*\}",
+                    re.DOTALL,
+                )
+                if pat.search(sv_txt):
+                    new_sv = "// PAIS_CORONARIO_HAPTICS\n" + pat.sub(repl, sv_txt, count=1) + helper
+                    with open(rw_set_vib_path, "w", encoding="utf-8") as f:
+                        f.write(new_sv)
+                    print("Patched RewiredJoystickSetVibration.cs (regex) with RewiredAndroidHaptics.")
+
+    rw_all_vib_path = os.path.join(rw_pm_dir, "RewiredPlayerSetAllControllerVibration.cs")
+    if os.path.isfile(rw_all_vib_path):
+        with open(rw_all_vib_path, "r", encoding="utf-8") as f:
+            av_txt = f.read()
+        if "PAIS_CORONARIO_HAPTICS" not in av_txt:
+            marker = "motorLevel.Value = Mathf.Clamp01(motorLevel.Value);"
+            if marker in av_txt:
+                repl = (
+                    marker
+                    + "\n#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                    + "\t\tRewiredAndroidHaptics.SetVibration(motorLevel.Value, duration.Value, motorIndex.Value);\n"
+                    + "#endif"
+                )
+                with open(rw_all_vib_path, "w", encoding="utf-8") as f:
+                    f.write("// PAIS_CORONARIO_HAPTICS\n" + av_txt.replace(marker, repl, 1))
+                print("Patched RewiredPlayerSetAllControllerVibration.cs.")
+
+    for stop_name in ("RewiredPlayerStopJoystickVibration.cs", "RewiredPlayerStopAllControllerVibration.cs"):
+        sp = os.path.join(rw_pm_dir, stop_name)
+        if os.path.isfile(sp):
+            with open(sp, "r", encoding="utf-8") as f:
+                stxt = f.read()
+            if "PAIS_CORONARIO_HAPTICS" not in stxt:
+                m = re.search(r"protected\s+override\s+void\s+DoUpdate\s*\(\s*\)\s*\{", stxt)
+                if m:
+                    inject = m.group(0) + "\n#if UNITY_ANDROID && !UNITY_EDITOR\n\t\tRewiredAndroidHaptics.Stop();\n#endif"
+                    with open(sp, "w", encoding="utf-8") as f:
+                        f.write("// PAIS_CORONARIO_HAPTICS\n" + stxt[:m.start()] + inject + stxt[m.end():])
+                    print(f"Patched {stop_name}.")
+
+    rw_sup_path = os.path.join(rw_pm_dir, "RewiredJoystickGetSupportsVibration.cs")
+    if os.path.isfile(rw_sup_path):
+        with open(rw_sup_path, "r", encoding="utf-8") as f:
+            sup_txt = f.read()
+        if "PAIS_CORONARIO_HAPTICS" not in sup_txt and "UpdateStoreValue(Joystick.supportsVibration);" in sup_txt:
+            repl = (
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\tUpdateStoreValue(true);\n"
+                "#else\n"
+                "\t\tUpdateStoreValue(Joystick.supportsVibration);\n"
+                "#endif"
+            )
+            with open(rw_sup_path, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_HAPTICS\n" + sup_txt.replace("UpdateStoreValue(Joystick.supportsVibration);", repl, 1))
+            print("Patched RewiredJoystickGetSupportsVibration.cs.")
+
+    rw_cnt_path = os.path.join(rw_pm_dir, "RewiredJoystickGetVibrationMotorCount.cs")
+    if os.path.isfile(rw_cnt_path):
+        with open(rw_cnt_path, "r", encoding="utf-8") as f:
+            cnt_txt = f.read()
+        if "PAIS_CORONARIO_HAPTICS" not in cnt_txt and "UpdateStoreValue(Joystick.vibrationMotorCount);" in cnt_txt:
+            repl = (
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\tUpdateStoreValue(UnityEngine.Mathf.Max(2, HasJoystick ? Joystick.vibrationMotorCount : 0));\n"
+                "#else\n"
+                "\t\tUpdateStoreValue(Joystick.vibrationMotorCount);\n"
+                "#endif"
+            )
+            with open(rw_cnt_path, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_HAPTICS\n" + cnt_txt.replace("UpdateStoreValue(Joystick.vibrationMotorCount);", repl, 1))
+            print("Patched RewiredJoystickGetVibrationMotorCount.cs.")
+
+    dev_vib_path = os.path.join(pm_actions_dir, "DeviceVibrate.cs")
+    if os.path.isfile(dev_vib_path):
+        with open(dev_vib_path, "r", encoding="utf-8") as f:
+            dv_txt = f.read()
+        if "PAIS_CORONARIO_HAPTICS" not in dv_txt and "public override void OnEnter()" in dv_txt:
+            repl = (
+                "public override void OnEnter()\n"
+                "\t{\n"
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\tPaisCoronario.AndroidPort.AndroidHaptics.Vibrate(0.75f, 0.25f, 0);\n"
+                "#endif\n"
+                "\t\tFinish();\n"
+                "\t}"
+            )
+            new_dv = re.sub(r"public\s+override\s+void\s+OnEnter\s*\(\s*\)\s*\{\s*Finish\s*\(\s*\)\s*;\s*\}", repl, dv_txt, count=1)
+            if new_dv != dv_txt:
+                with open(dev_vib_path, "w", encoding="utf-8") as f:
+                    f.write("// PAIS_CORONARIO_HAPTICS\n" + new_dv)
+                print("Patched DeviceVibrate.cs.")
+
     print("Patches applied idempotently to", proj)
 
 

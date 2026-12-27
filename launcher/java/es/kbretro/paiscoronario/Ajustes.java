@@ -24,6 +24,7 @@ final class Ajustes {
     static final String K_PSX_DITHER    = "PC_PsxDither";       // true/false
     static final String K_NATIVE_FILTER = "PC_NativeFilter";    // true/false (CrowCountryCamEffect original)
     static final String K_PAD_LAYOUT    = "PC_PadLayout";       // 0=Auto, 1=Xbox, 2=Nintendo, 3=PlayStation
+    static final String K_VIBRATE       = "PC_Vibrate";         // true/false (mandos y motor interno)
     static final String K_UPSCALER      = "PC_Upscaler";        // 0=Off, 1=FXAA, 2=CAS, 3=FSR1, 4=FXAA+FSR1
     static final String K_RES_SCALE     = "PC_ResScale";        // 0=0.5x, 1=0.75x, 2=1.0x, 3=1.25x, 4=1.5x
     static final String K_SHARPNESS     = "PC_Sharpness";       // 0..3
@@ -128,6 +129,7 @@ final class Ajustes {
         sb.append(K_PSX_DITHER).append('=').append(psxDither(c)).append('\n');
         sb.append(K_NATIVE_FILTER).append('=').append(nativeFilter(c)).append('\n');
         sb.append(K_PAD_LAYOUT).append('=').append(padLayout(c)).append('\n');
+        sb.append(K_VIBRATE).append('=').append(vibracion(c)).append('\n');
         sb.append(K_UPSCALER).append('=').append(upscaler(c)).append('\n');
         sb.append(K_RES_SCALE).append('=').append(resScale(c)).append('\n');
         sb.append(K_SHARPNESS).append('=').append(sharpness(c)).append('\n');
@@ -181,6 +183,9 @@ final class Ajustes {
 
     static int padLayout(Context c) { return prefs(c).getInt(K_PAD_LAYOUT, 0); }
     static void setPadLayout(Context c, int v) { prefs(c).edit().putInt(K_PAD_LAYOUT, v).apply(); sincronizarArchivo(c); }
+
+    static boolean vibracion(Context c) { return prefs(c).getBoolean(K_VIBRATE, true); }
+    static void setVibracion(Context c, boolean v) { prefs(c).edit().putBoolean(K_VIBRATE, v).apply(); sincronizarArchivo(c); }
 
     static int upscaler(Context c) { return prefs(c).getInt(K_UPSCALER, 0); }
     static void setUpscaler(Context c, int v) { prefs(c).edit().putInt(K_UPSCALER, v).apply(); sincronizarArchivo(c); }

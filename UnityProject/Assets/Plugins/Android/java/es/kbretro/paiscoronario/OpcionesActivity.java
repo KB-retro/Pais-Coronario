@@ -162,6 +162,9 @@ public final class OpcionesActivity extends Activity {
                 fila("Disposición de botones",
                         new String[] { "Auto (dispositivo)", "Xbox (A/B/X/Y)", "Nintendo (A/B/X/Y)", "PlayStation (×/○/□/△)" },
                         new PrefValor(c, PrefValor.PAD_LAYOUT));
+                fila("Vibración",
+                        new String[] { "No", "Sí (mandos y consola)" },
+                        new PrefValor(c, PrefValor.VIBRATE));
                 String detLayout = JuegoActivity.nombreControlMode(JuegoActivity.detectarControlModeDispositivo());
                 nota("Mando físico: " + (Estilo.hayMando() ? "Detectado · " + detLayout : "No detectado (táctil automático) · " + detLayout));
                 restablecer();
@@ -251,6 +254,7 @@ public final class OpcionesActivity extends Activity {
         static final int CHEAT_SPEED = 15;
         static final int NATIVE_FILTER = 16;
         static final int PAD_LAYOUT = 17;
+        static final int VIBRATE = 18;
         private static final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -272,6 +276,7 @@ public final class OpcionesActivity extends Activity {
                 }
                 case NATIVE_FILTER: return Ajustes.nativeFilter(c) ? 1 : 0;
                 case PAD_LAYOUT: return Math.max(0, Math.min(3, Ajustes.padLayout(c)));
+                case VIBRATE: return Ajustes.vibracion(c) ? 1 : 0;
                 case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
                 case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
                 case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
@@ -306,6 +311,9 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case PAD_LAYOUT:
                     Ajustes.setPadLayout(c, v);
+                    break;
+                case VIBRATE:
+                    Ajustes.setVibracion(c, v == 1);
                     break;
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
@@ -414,7 +422,8 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case 2:
                     e.remove(Ajustes.K_TOUCH_MODE)
-                     .remove(Ajustes.K_PAD_LAYOUT);
+                     .remove(Ajustes.K_PAD_LAYOUT)
+                     .remove(Ajustes.K_VIBRATE);
                     break;
                 case 3:
                     e.remove(Ajustes.K_CHEAT_GOD)
