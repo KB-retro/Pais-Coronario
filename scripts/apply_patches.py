@@ -234,6 +234,29 @@ def main():
                 )
             changed_fx = True
 
+        if "PAIS_CORONARIO_NATIVE_FILTER_TOGGLE" not in fx:
+            marker = 'Shader.SetGlobalFloat("_newSwitch", isNewSwitch ? 1f : 0f);'
+            if marker in fx:
+                inject = (
+                    marker
+                    + "\n#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                    + '\t\tbool pcCrt = PaisCoronario.AndroidPort.AndroidPortBootstrap.ReadLauncherBool("PC_CrtFilter", true);\n'
+                    + '\t\tbool pcPsx = PaisCoronario.AndroidPort.AndroidPortBootstrap.ReadLauncherBool("PC_PsxDither", true);\n'
+                    + '\t\tbool pcNative = PaisCoronario.AndroidPort.AndroidPortBootstrap.ReadLauncherBool("PC_NativeFilter", true);\n'
+                    + "\t\tenableSFBFilter = pcCrt;\n"
+                    + "\t\tenableCRTBlurFilter = pcCrt;\n"
+                    + "\t\tenableCRTPostFilter = pcCrt;\n"
+                    + "\t\tenablePSXFilter = pcPsx;\n"
+                    + "\t\tif (!pcNative)\n"
+                    + "\t\t{\n"
+                    + "\t\t\tif (camera != null) camera.targetTexture = null;\n"
+                    + "\t\t\tenabled = false;\n"
+                    + "\t\t}\n"
+                    + "#endif"
+                )
+                fx = "// PAIS_CORONARIO_NATIVE_FILTER_TOGGLE\n" + fx.replace(marker, inject, 1)
+                changed_fx = True
+
         if changed_fx:
             with open(cam_fx_path, "w", encoding="utf-8") as f:
                 f.write(fx)

@@ -147,6 +147,7 @@ public final class OpcionesActivity extends Activity {
                 fila("Filtro visual",
                         new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos" },
                         new PrefValor(c, PrefValor.VISUAL_FILTER));
+                fila("Filtro original del juego", new String[] { "No (HD nativo)", "Sí (Retro 416p)" }, new PrefValor(c, PrefValor.NATIVE_FILTER));
                 fila("Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
                 fila("Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
                 restablecer();
@@ -199,6 +200,7 @@ public final class OpcionesActivity extends Activity {
         static final int CHEAT_BRIGHT = 13;
         static final int CHEAT_UNLOCK = 14;
         static final int CHEAT_SPEED = 15;
+        static final int NATIVE_FILTER = 16;
         private static final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -218,6 +220,7 @@ public final class OpcionesActivity extends Activity {
                     for (int i = 0; i < FPS_VALS.length; i++) if (FPS_VALS[i] == cur) return i;
                     return 1;
                 }
+                case NATIVE_FILTER: return Ajustes.nativeFilter(c) ? 1 : 0;
                 case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
                 case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
                 case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
@@ -246,6 +249,9 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case FPS:
                     Ajustes.setTargetFps(c, FPS_VALS[v]);
+                    break;
+                case NATIVE_FILTER:
+                    Ajustes.setNativeFilter(c, v == 1);
                     break;
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
@@ -347,6 +353,7 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_UPSCALER)
                      .remove(Ajustes.K_SHARPNESS)
                      .remove(Ajustes.K_VISUAL_FILTER)
+                     .remove(Ajustes.K_NATIVE_FILTER)
                      .remove(Ajustes.K_CRT_FILTER)
                      .remove(Ajustes.K_PSX_DITHER);
                     break;

@@ -50,8 +50,9 @@ namespace PaisCoronario.AndroidPort
             ApplyInvariantCulture();
             ApplyFrameRate();
             Input.simulateMouseWithTouches = false;
-            ApplyResponsiveAspect();
             AttachPostFXToCameras();
+            ApplyNativeFilterSettings();
+            ApplyResponsiveAspect();
             RebindUnsupportedShaders();
             EnforceControllerMode();
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
@@ -70,6 +71,7 @@ namespace PaisCoronario.AndroidPort
             {
                 _nextShaderCheck = 0f;
                 AttachPostFXToCameras();
+                ApplyNativeFilterSettings();
                 RebindUnsupportedShaders();
             }
             if (Time.realtimeSinceStartup >= _nextControlModeCheck)
@@ -155,8 +157,9 @@ namespace PaisCoronario.AndroidPort
         public void ReloadLauncherPrefs(string _)
         {
             ApplyFrameRate();
-            ApplyResponsiveAspect();
             AttachPostFXToCameras();
+            ApplyNativeFilterSettings();
+            ApplyResponsiveAspect();
             var tc = GetComponent<CrowCountryTouchControls>();
             if (tc != null)
             {
@@ -171,6 +174,45 @@ namespace PaisCoronario.AndroidPort
             for (int i = 0; i < fxList.Length; i++)
             {
                 if (fxList[i] != null) fxList[i].RefreshPrefs();
+            }
+        }
+
+        public static void ApplyNativeFilterSettings()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            bool nativeOn = ReadLauncherBool("PC_NativeFilter", true);
+            bool crtOn = ReadLauncherBool("PC_CrtFilter", true);
+            bool psxOn = ReadLauncherBool("PC_PsxDither", true);
+            var behaviours = FindObjectsOfType<MonoBehaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                var b = behaviours[i];
+                if (b == null) continue;
+                var t = b.GetType();
+                if (t.Name != "CrowCountryCamEffect") continue;
+                SetBoolField(t, b, "enableSFBFilter", crtOn);
+                SetBoolField(t, b, "enableCRTBlurFilter", crtOn);
+                SetBoolField(t, b, "enableCRTPostFilter", crtOn);
+                SetBoolField(t, b, "enablePSXFilter", psxOn);
+                if (!nativeOn)
+                {
+                    var cam = b.GetComponent<Camera>();
+                    if (cam != null && cam.targetTexture != null)
+                    {
+                        cam.targetTexture = null;
+                    }
+                }
+                b.enabled = nativeOn;
+            }
+#endif
+        }
+
+        private static void SetBoolField(Type t, object target, string fieldName, bool value)
+        {
+            var fi = t.GetField(fieldName, BindingFlags.Public | BindingFlags.Instance);
+            if (fi != null && fi.FieldType == typeof(bool))
+            {
+                fi.SetValue(target, value);
             }
         }
 
@@ -396,8 +438,9 @@ namespace PaisCoronario.AndroidPort
                 if (c == null || c == _letterboxClearCam) continue;
                 bool hasCamFx = c.gameObject.GetComponent("CrowCountryCamEffect") != null;
                 if (c.targetTexture != null && !hasCamFx) continue;
+                bool usePostFxViewport = hasCamFx || c.GetComponent<PaisCoronarioPostFX>() != null;
                 c.aspect = targetAspect;
-                c.rect = hasCamFx ? new Rect(0f, 0f, 1f, 1f) : viewport;
+                c.rect = usePostFxViewport ? new Rect(0f, 0f, 1f, 1f) : viewport;
             }
         }
 

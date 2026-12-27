@@ -75,7 +75,7 @@ namespace PaisCoronario.AndroidPort
 
             EnsureMaterials();
 
-            bool needFilter = _filterMode > 0 || (_filterMode == 0 && (_crtFilter || _psxDither));
+            bool needFilter = _filterMode > 0;
             bool needFxaa = (_upscaler == 1 || _upscaler == 4) && _fxaaMat != null;
             bool needEasu = (_upscaler == 3 || _upscaler == 4) && _fsrMat != null;
             bool needRcas = (_upscaler == 2 || _upscaler == 3 || _upscaler == 4) && _fsrMat != null;
@@ -145,12 +145,12 @@ namespace PaisCoronario.AndroidPort
                     }
                 }
 
-                // 5. Visual filter / CRT / PSX Dither
+                // 5. Visual filter preset (CRT/PSX base toggles now control CrowCountryCamEffect directly)
                 if (needFilter && _filterMat != null)
                 {
                     _filterMat.SetInt("_FilterMode", _filterMode);
-                    _filterMat.SetFloat("_CrtEnable", _crtFilter ? 1f : 0f);
-                    _filterMat.SetFloat("_DitherEnable", _psxDither ? 1f : 0f);
+                    _filterMat.SetFloat("_CrtEnable", 0f);
+                    _filterMat.SetFloat("_DitherEnable", 0f);
                     BlitToDestination(current, dest, _filterMat);
                     return;
                 }

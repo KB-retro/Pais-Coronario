@@ -473,6 +473,12 @@ public class JuegoActivity extends UnityPlayerActivity {
                             public int leer() { return Math.max(0, Math.min(7, Ajustes.visualFilter(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setVisualFilter(JuegoActivity.this, v); notificarUnity(); }
                         });
+                filaOpcion("Filtro original del juego",
+                        new String[] { "No (HD)", "Sí (Retro)" },
+                        new Valor() {
+                            public int leer() { return Ajustes.nativeFilter(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) { Ajustes.setNativeFilter(JuegoActivity.this, v == 1); notificarUnity(); }
+                        });
                 filaOpcion("Filtro CRT (base)",
                         new String[] { "No", "Sí" },
                         new Valor() {
