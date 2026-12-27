@@ -217,12 +217,16 @@ public final class LanzadorActivity extends Activity {
 
     private boolean obbListo() {
         File obb = Ajustes.obbArchivo(this);
-        return obb.isFile() && obb.length() > 1024;
+        if (!obb.isFile() || obb.length() <= 1024L) {
+            return false;
+        }
+        String apkId = Ajustes.leerManifestIdApk(this);
+        return apkId.isEmpty() || apkId.equals(Ajustes.obbId(this));
     }
 
     private void jugar() {
         if (!Ajustes.datosImportados(this)) {
-            mostrarDialogoImportar(true);
+            mostrarDialogoImportar(true, false);
             return;
         }
         if (apkTieneMolde() && !obbListo()) {
@@ -231,7 +235,7 @@ public final class LanzadorActivity extends Activity {
                 reconstruirObbAutomaticamente(Uri.parse(savedUri), Ajustes.dataSource(this));
                 return;
             }
-            mostrarDialogoImportar(true);
+            mostrarDialogoImportar(true, true);
             return;
         }
         MusicaLanzador.parar();
@@ -261,13 +265,23 @@ public final class LanzadorActivity extends Activity {
     }
 
     private void mostrarDialogoImportar(final boolean alTerminarJugar) {
+        mostrarDialogoImportar(alTerminarJugar, false);
+    }
+
+    private void mostrarDialogoImportar(final boolean alTerminarJugar, final boolean actualizacion) {
         if (importando) return;
         jugarTrasImportar = alTerminarJugar;
+        String titulo = actualizacion
+                ? "Actualizar datos OBB"
+                : "Importar Crow Country (PC)";
+        String mensaje = actualizacion
+                ? "Esta nueva versión necesita actualizar los datos OBB desde tu archivo Crow Country.zip o carpeta de PC. Tus partidas y logros se conservarán."
+                : "Selecciona directamente tu archivo Crow Country.zip (sin descomprimir), "
+                  + "o una carpeta ya descomprimida que contenga Crow Country_Data. "
+                  + "Se importa una sola vez.";
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Importar Crow Country (PC)")
-                .setMessage("Selecciona directamente tu archivo Crow Country.zip (sin descomprimir), "
-                        + "o una carpeta ya descomprimida que contenga Crow Country_Data. "
-                        + "Se importa una sola vez.")
+                .setTitle(titulo)
+                .setMessage(mensaje)
                 .setPositiveButton("Elegir .zip", (d, w) -> abrirSelectorZip())
                 .setNeutralButton("Elegir carpeta", (d, w) -> abrirSelectorCarpeta())
                 .setNegativeButton("Cancelar", null)
@@ -367,15 +381,18 @@ public final class LanzadorActivity extends Activity {
         private final android.content.res.AssetManager assets;
         private final Map<String, File> fuentes;
         private final Map<String, FileChannel> canales;
+        private final Map<String, Map<String, File>> bundlesDesempaquetados = new HashMap<>();
+        private final File tempUnpackDir;
         private final Handler ui;
         private final ProgressBar barra;
         private long ultimaMarca;
 
         FuentesObbIo(android.content.res.AssetManager assets, Map<String, File> fuentes,
-                     Map<String, FileChannel> canales, Handler ui, ProgressBar barra) {
+                     Map<String, FileChannel> canales, File tempUnpackDir, Handler ui, ProgressBar barra) {
             this.assets = assets;
             this.fuentes = fuentes;
             this.canales = canales;
+            this.tempUnpackDir = tempUnpackDir;
             this.ui = ui;
             this.barra = barra;
         }
@@ -385,11 +402,33 @@ public final class LanzadorActivity extends Activity {
         }
 
         @Override public FileChannel source(String name) throws IOException {
-            String key = name.toLowerCase(Locale.ROOT);
+            String norm = name.replace('\\', '/');
+            String key = norm.toLowerCase(Locale.ROOT);
             FileChannel ch = canales.get(key);
             if (ch == null) {
-                File f = fuentes.get(key);
-                if (f == null || !f.isFile()) throw new IOException("No se encontró fuente: " + name);
+                File f;
+                int bang = norm.indexOf('!');
+                if (bang > 0) {
+                    String bundleKey = norm.substring(0, bang).toLowerCase(Locale.ROOT);
+                    String cabKey = norm.substring(bang + 1).toLowerCase(Locale.ROOT);
+                    Map<String, File> cabs = bundlesDesempaquetados.get(bundleKey);
+                    if (cabs == null) {
+                        File bundleFile = fuentes.get(bundleKey);
+                        if (bundleFile == null || !bundleFile.isFile()) {
+                            throw new IOException("No se encontró bundle: " + norm.substring(0, bang));
+                        }
+                        File subDir = new File(tempUnpackDir, Integer.toHexString(bundleKey.hashCode()));
+                        cabs = CrowObbBuilder.unpackUnityFs(bundleFile, subDir);
+                        bundlesDesempaquetados.put(bundleKey, cabs);
+                    }
+                    f = cabs.get(cabKey);
+                    if (f == null || !f.isFile()) {
+                        throw new IOException("No se encontró CAB en bundle: " + name);
+                    }
+                } else {
+                    f = fuentes.get(key);
+                    if (f == null || !f.isFile()) throw new IOException("No se encontró fuente: " + name);
+                }
                 ch = new FileInputStream(f).getChannel();
                 canales.put(key, ch);
             }
@@ -419,14 +458,15 @@ public final class LanzadorActivity extends Activity {
     private void construirObbDesdeFuentes(final CrowObbBuilder spec, final Map<String, File> fuentes,
                                           final Handler ui, final TextView texto, final ProgressBar barra) throws IOException {
         for (CrowObbBuilder.Src s : spec.mSrcs) {
-            if (!fuentes.containsKey(s.name.toLowerCase(Locale.ROOT))) {
+            if (!fuentes.containsKey(s.name.replace('\\', '/').toLowerCase(Locale.ROOT))) {
                 throw new IOException("Falta el archivo necesario para la OBB: " + s.name);
             }
         }
         final Map<String, FileChannel> canales = new HashMap<>();
+        final File tempUnpackDir = new File(new File(getCacheDir(), "obb_src_tmp"), "_unpacked_bundles");
         try {
             CrowObbBuilder builder = new CrowObbBuilder(
-                    new FuentesObbIo(getAssets(), fuentes, canales, ui, barra));
+                    new FuentesObbIo(getAssets(), fuentes, canales, tempUnpackDir, ui, barra));
             try (InputStream man = getAssets().open("cc/manifest.tsv")) {
                 if (!builder.parse(man)) throw new IOException("Manifiesto OBB inválido.");
             }
@@ -631,7 +671,7 @@ public final class LanzadorActivity extends Activity {
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
-                                    : ("Crow Country importado en OBB" + (conBso ? " (con BSO)" : "") + ". Ya puedes borrar el .zip."),
+                                    : ("Crow Country importado en OBB" + (conBso ? " (con BSO)" : "") + "."),
                             Toast.LENGTH_LONG).show();
                     if (lanzarDespues) {
                         MusicaLanzador.parar();
@@ -643,7 +683,7 @@ public final class LanzadorActivity extends Activity {
                     Toast.makeText(this,
                             "No se pudo reutilizar el archivo guardado; vuelve a seleccionarlo.",
                             Toast.LENGTH_LONG).show();
-                    mostrarDialogoImportar(lanzarDespues);
+                    mostrarDialogoImportar(lanzarDespues, true);
                 } else {
                     new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle("No se pudo importar")
@@ -753,7 +793,7 @@ public final class LanzadorActivity extends Activity {
                     Toast.makeText(this,
                             "No se pudo reutilizar la carpeta guardada; vuelve a seleccionarla.",
                             Toast.LENGTH_LONG).show();
-                    mostrarDialogoImportar(lanzarDespues);
+                    mostrarDialogoImportar(lanzarDespues, true);
                 } else {
                     new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle("No se pudo importar")

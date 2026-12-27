@@ -148,6 +148,7 @@ def main():
     if os.path.exists(cam_fx_path):
         with open(cam_fx_path, "r", encoding="utf-8") as f:
             fx = f.read()
+        changed_fx = False
         if "RebuildRenderTexturesForAspect" not in fx:
             fx = fx.replace(
                 "camRenderTexture1 = new RenderTexture(1248, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);",
@@ -195,8 +196,205 @@ def main():
 \t\t}
 """
             fx = fx.replace("private void OnPreCull()", helper + "\n\t\tprivate void OnPreCull()")
+            changed_fx = True
+
+        if "PAIS_CORONARIO_CAM_RECT_AND_FPS" not in fx:
+            fx = "// PAIS_CORONARIO_CAM_RECT_AND_FPS\n" + fx
+            fx = fx.replace(
+                "QualitySettings.vSyncCount = 1;\n\t\t\tApplication.targetFrameRate = -1;",
+                "#if !UNITY_ANDROID\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t\tApplication.targetFrameRate = -1;\n#endif",
+            )
+            # Also handle tab/space indentation variants from AssetRipper/ilspy
+            if "QualitySettings.vSyncCount = 1;" in fx and "#if !UNITY_ANDROID" not in fx:
+                import re as _re_fx
+                fx = _re_fx.sub(
+                    r"([ \t]*QualitySettings\.vSyncCount\s*=\s*1;\r?\n[ \t]*Application\.targetFrameRate\s*=\s*-1;)",
+                    r"#if !UNITY_ANDROID\n\1\n#endif",
+                    fx,
+                    count=1,
+                )
+            if "_savedCamRect" not in fx:
+                fx = fx.replace(
+                    "private void OnPreCull()",
+                    "private Rect _savedCamRect = new Rect(0f, 0f, 1f, 1f);\n\n\t\tprivate void OnPreCull()",
+                    1,
+                )
+                import re as _re_fx2
+                fx = _re_fx2.sub(
+                    r"(private void OnPreCull\(\)\s*\{)",
+                    r"\1\n\t\t\tif (camera != null && (camTargetSize == CamTargetSize.S1248x702 || camTargetSize == CamTargetSize.S624x351))\n\t\t\t{\n\t\t\t\t_savedCamRect = camera.rect;\n\t\t\t\tcamera.rect = new Rect(0f, 0f, 1f, 1f);\n\t\t\t}",
+                    fx,
+                    count=1,
+                )
+                fx = _re_fx2.sub(
+                    r"(camera\.targetTexture\s*=\s*null;)",
+                    r"\1\n\t\t\tif (camera != null)\n\t\t\t{\n\t\t\t\tcamera.rect = _savedCamRect;\n\t\t\t}",
+                    fx,
+                    count=1,
+                )
+            changed_fx = True
+
+        if changed_fx:
             with open(cam_fx_path, "w", encoding="utf-8") as f:
                 f.write(fx)
+
+    # 5b2. Move CharacterCameraPrefab.prefab (+ .meta) into Assets/Resources/ so it is included in Android builds,
+    #      and patch MaraLoader.cs to load it from Resources instead of Addressables (with null-safe AudioMixerGroup).
+    cc_prefab_src = os.path.join(assets, "CharacterCameraPrefab.prefab")
+    cc_prefab_dst_dir = os.path.join(assets, "Resources")
+    cc_prefab_dst = os.path.join(cc_prefab_dst_dir, "CharacterCameraPrefab.prefab")
+    if os.path.isfile(cc_prefab_src) and not os.path.isfile(cc_prefab_dst):
+        os.makedirs(cc_prefab_dst_dir, exist_ok=True)
+        shutil.move(cc_prefab_src, cc_prefab_dst)
+        if os.path.isfile(cc_prefab_src + ".meta"):
+            shutil.move(cc_prefab_src + ".meta", cc_prefab_dst + ".meta")
+        print("Moved CharacterCameraPrefab.prefab (+ .meta) to Assets/Resources/.")
+
+    mara_loader_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "Code", "com", "sfbgames", "crowcountry", "MaraLoader.cs")
+    if os.path.exists(mara_loader_path):
+        with open(mara_loader_path, "r", encoding="utf-8") as f:
+            ml = f.read()
+        if "PAIS_CORONARIO_MARA_RESOURCES" not in ml:
+            mara_patched = """// PAIS_CORONARIO_MARA_RESOURCES
+using UnityEngine;
+using UnityEngine.Audio;
+using com.sfbgames.general.promises;
+using com.sfbgames.general.utils;
+
+namespace Code.com.sfbgames.crowcountry
+{
+\tpublic class MaraLoader : MonoBehaviour
+\t{
+\t\tpublic AudioMixer mixer;
+
+\t\tpublic bool loadMara = true;
+
+\t\tpublic bool earlyLoader;
+
+\t\tprivate static bool _keepAlive = true;
+
+\t\tprivate static CharacterAndCamera _maraInstance;
+
+\t\tprivate static ResourceRequest _loadingMaraReq;
+
+\t\tprivate static GameObject _maraPrefab;
+
+\t\tprivate static AudioMixer _mixer;
+
+\t\tpublic void Awake()
+\t\t{
+\t\t\tif (mixer != null)
+\t\t\t{
+\t\t\t\t_mixer = mixer;
+\t\t\t}
+\t\t\tif (earlyLoader)
+\t\t\t{
+\t\t\t\tStaticCoroutinableObject.WaitForSecondsAsPromise(2f).ThenDo((Object o) =>
+\t\t\t\t{
+\t\t\t\t\tEarlyLoadMara();
+\t\t\t\t});
+\t\t\t}
+\t\t\telse if (loadMara)
+\t\t\t{
+\t\t\t\tSwitchPerformance.StartPerformanceMode();
+\t\t\t\tif (_maraInstance == null)
+\t\t\t\t{
+\t\t\t\t\tInstantiateMara();
+\t\t\t\t}
+\t\t\t\tif (_maraInstance != null)
+\t\t\t\t{
+\t\t\t\t\t_maraInstance.Activate();
+\t\t\t\t}
+\t\t\t}
+\t\t}
+
+\t\tpublic static void DeactivateMara()
+\t\t{
+\t\t\tif (_maraInstance != null && _keepAlive)
+\t\t\t{
+\t\t\t\t_maraInstance.Deactivate();
+\t\t\t}
+\t\t}
+
+\t\tprivate void OnDestroy()
+\t\t{
+\t\t\tif (_maraInstance != null)
+\t\t\t{
+\t\t\t\tif (_keepAlive)
+\t\t\t\t{
+\t\t\t\t\tSwitchPerformance.StartPerformanceMode();
+\t\t\t\t\t_maraInstance.Reset();
+\t\t\t\t}
+\t\t\t\telse
+\t\t\t\t{
+\t\t\t\t\t_maraInstance = null;
+\t\t\t\t}
+\t\t\t}
+\t\t}
+
+\t\tpublic static void EarlyLoadMara()
+\t\t{
+\t\t\tif (_maraInstance == null && _maraPrefab == null && _loadingMaraReq == null)
+\t\t\t{
+\t\t\t\t_loadingMaraReq = Resources.LoadAsync<GameObject>("CharacterCameraPrefab");
+\t\t\t}
+\t\t}
+
+\t\tprivate void InstantiateMara()
+\t\t{
+\t\t\tGameObject original = _maraPrefab;
+\t\t\tif (original == null && _loadingMaraReq != null && _loadingMaraReq.isDone)
+\t\t\t{
+\t\t\t\toriginal = _loadingMaraReq.asset as GameObject;
+\t\t\t}
+\t\t\tif (original == null)
+\t\t\t{
+\t\t\t\toriginal = Resources.Load<GameObject>("CharacterCameraPrefab");
+\t\t\t}
+\t\t\tif (original == null)
+\t\t\t{
+\t\t\t\tDebug.LogError("[PaisCoronario] Could not load CharacterCameraPrefab from Resources!");
+\t\t\t\treturn;
+\t\t\t}
+\t\t\t_maraPrefab = original;
+\t\t\tGameObject gameObject = Object.Instantiate(original, transform.root.parent);
+\t\t\tgameObject.SetActive(value: false);
+\t\t\tif (_mixer != null)
+\t\t\t{
+\t\t\t\tAudioSource[] componentsInChildren = gameObject.GetComponentsInChildren<AudioSource>(includeInactive: true);
+\t\t\t\tfor (int i = 0; i < componentsInChildren.Length; i++)
+\t\t\t\t{
+\t\t\t\t\tAudioMixerGroup outputAudioMixerGroup = componentsInChildren[i].outputAudioMixerGroup;
+\t\t\t\t\tif (outputAudioMixerGroup != null)
+\t\t\t\t\t{
+\t\t\t\t\t\tAudioMixerGroup[] matched = _mixer.FindMatchingGroups(outputAudioMixerGroup.name);
+\t\t\t\t\t\tif (matched != null && matched.Length > 0)
+\t\t\t\t\t\t{
+\t\t\t\t\t\t\tcomponentsInChildren[i].outputAudioMixerGroup = matched[0];
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (_keepAlive)
+\t\t\t{
+\t\t\t\tObject.DontDestroyOnLoad(gameObject);
+\t\t\t}
+\t\t\t_maraInstance = gameObject.GetComponent<CharacterAndCamera>();
+\t\t}
+
+\t\tpublic static void SetPosition(Transform startPoint, float rotationCharacter, float rotationCamera)
+\t\t{
+\t\t\tif (_maraInstance != null)
+\t\t\t{
+\t\t\t\t_maraInstance.SetPosition(startPoint, rotationCharacter, rotationCamera);
+\t\t\t}
+\t\t}
+\t}
+}
+"""
+            with open(mara_loader_path, "w", encoding="utf-8") as f:
+                f.write(mara_patched)
+            print("Patched MaraLoader.cs to load CharacterCameraPrefab from Resources.")
 
     # 5c. Patch CrowCountrySave.cs to use persistentDataPath/Saves on Android
     save_cs_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker", "CrowCountrySave.cs")

@@ -84,7 +84,7 @@ namespace PaisCoronario.AndroidPort
 
             if (!needFilter && !needFxaa && !needEasu && !needRcas && !needScale)
             {
-                Graphics.Blit(src, dest);
+                BlitToDestination(src, dest);
                 return;
             }
 
@@ -140,7 +140,7 @@ namespace PaisCoronario.AndroidPort
                     }
                     else
                     {
-                        Graphics.Blit(current, dest, _fsrMat, 1);
+                        BlitToDestination(current, dest, _fsrMat, 1);
                         return;
                     }
                 }
@@ -151,11 +151,11 @@ namespace PaisCoronario.AndroidPort
                     _filterMat.SetInt("_FilterMode", _filterMode);
                     _filterMat.SetFloat("_CrtEnable", _crtFilter ? 1f : 0f);
                     _filterMat.SetFloat("_DitherEnable", _psxDither ? 1f : 0f);
-                    Graphics.Blit(current, dest, _filterMat);
+                    BlitToDestination(current, dest, _filterMat);
                     return;
                 }
 
-                Graphics.Blit(current, dest);
+                BlitToDestination(current, dest);
             }
             finally
             {
@@ -163,6 +163,54 @@ namespace PaisCoronario.AndroidPort
                 if (rtFxaa != null) RenderTexture.ReleaseTemporary(rtFxaa);
                 if (rtEasu != null) RenderTexture.ReleaseTemporary(rtEasu);
                 if (rtRcas != null) RenderTexture.ReleaseTemporary(rtRcas);
+            }
+        }
+
+        private static void BlitToDestination(RenderTexture source, RenderTexture dest, Material mat = null, int pass = -1)
+        {
+            Rect vp = AndroidPortBootstrap.CurrentViewport;
+            if (dest != null || (vp.width >= 0.999f && vp.height >= 0.999f))
+            {
+                if (mat != null)
+                {
+                    if (pass >= 0) Graphics.Blit(source, dest, mat, pass);
+                    else Graphics.Blit(source, dest, mat);
+                }
+                else
+                {
+                    Graphics.Blit(source, dest);
+                }
+                return;
+            }
+
+            RenderTexture temp = null;
+            try
+            {
+                RenderTexture finalTex = source;
+                if (mat != null)
+                {
+                    temp = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
+                    temp.filterMode = FilterMode.Bilinear;
+                    if (pass >= 0) Graphics.Blit(source, temp, mat, pass);
+                    else Graphics.Blit(source, temp, mat);
+                    finalTex = temp;
+                }
+
+                RenderTexture.active = null;
+                GL.PushMatrix();
+                GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0);
+                GL.Clear(false, true, Color.black);
+                Rect pxRect = new Rect(
+                    Mathf.Round(vp.x * Screen.width),
+                    Mathf.Round((1f - vp.y - vp.height) * Screen.height),
+                    Mathf.Round(vp.width * Screen.width),
+                    Mathf.Round(vp.height * Screen.height));
+                Graphics.DrawTexture(pxRect, finalTex);
+                GL.PopMatrix();
+            }
+            finally
+            {
+                if (temp != null) RenderTexture.ReleaseTemporary(temp);
             }
         }
     }

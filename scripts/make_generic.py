@@ -170,35 +170,121 @@ def texture_loc(o, t, sd):
     return Loc(os.path.basename(o.assets_file.name), find_in_raw(o, data), len(data))
 
 
+def unpack_unityfs_nodes(bundle_path):
+    """Unpack raw UnityFS nodes (exact bytes, matching CrowObbBuilder.unpackUnityFs)."""
+    from UnityPy.streams import EndianBinaryReader
+    from UnityPy.helpers import CompressionHelper
+
+    with open(bundle_path, "rb") as fh:
+        data = fh.read()
+    r = EndianBinaryReader(data)
+    sig = r.read_string_to_null()
+    if sig != "UnityFS":
+        raise RuntimeError(f"Bundle no soportado ({sig}): {bundle_path}")
+    _ver = r.read_u_int()
+    _vp = r.read_string_to_null()
+    _vr = r.read_string_to_null()
+    _size = r.read_long()
+    csize = r.read_u_int()
+    usize = r.read_u_int()
+    flags = r.read_u_int()
+    if flags & 0x200:
+        r.align_stream(16)
+    if flags & 0x80:
+        end_pos = len(data) - csize
+        bi_raw = data[end_pos:end_pos + csize]
+        data_start = r.Position
+    else:
+        bi_raw = r.read_bytes(csize)
+        if flags & 0x200:
+            r.align_stream(16)
+        data_start = r.Position
+    bi_comp = flags & 0x3F
+    if bi_comp == 0:
+        bi = bi_raw
+    elif bi_comp in (2, 3):
+        bi = CompressionHelper.decompress_lz4(bi_raw, usize)
+    else:
+        raise RuntimeError(f"Compresión blocksInfo no soportada ({bi_comp}) en {bundle_path}")
+
+    br = EndianBinaryReader(bi)
+    br.read_bytes(16)  # uncompressedDataHash
+    bcount = br.read_int()
+    blocks = [(br.read_u_int(), br.read_u_int(), br.read_u_short()) for _ in range(bcount)]
+    ncount = br.read_int()
+    nodes = [(br.read_long(), br.read_long(), br.read_u_int(), br.read_string_to_null()) for _ in range(ncount)]
+
+    r.Position = data_start
+    raw_all = bytearray()
+    for us, cs, fl in blocks:
+        comp = fl & 0x3F
+        chunk = r.read_bytes(cs)
+        if comp == 0:
+            raw_all += chunk
+        elif comp in (2, 3):
+            raw_all += CompressionHelper.decompress_lz4(chunk, us)
+        else:
+            raise RuntimeError(f"Compresión bloque no soportada ({comp}) en {bundle_path}")
+
+    out = {}
+    for off, sz, _nf, path in nodes:
+        out[os.path.basename(path)] = bytes(raw_all[off:off + sz])
+    return out
+
+
 class Copy:
     def __init__(self, data):
         self.data = data
+        self._bundle_cabs = {}
+
+    def _get_bundle_cab(self, bundle_rel, cab_name):
+        bkey = bundle_rel.replace("\\", "/")
+        if bkey not in self._bundle_cabs:
+            bpath = os.path.join(self.data, bkey)
+            self._bundle_cabs[bkey] = unpack_unityfs_nodes(bpath)
+        cabs = self._bundle_cabs[bkey]
+        if cab_name in cabs:
+            return cabs[cab_name]
+        cl = cab_name.lower()
+        for k, v in cabs.items():
+            if k.lower() == cl:
+                return v
+        raise RuntimeError(f"CAB no encontrado en {bkey}: {cab_name}")
 
     def size(self, name):
-        return os.path.getsize(os.path.join(self.data, name))
+        real = name.split("!", 1)[0].replace("\\", "/")
+        return os.path.getsize(os.path.join(self.data, real))
 
     def read(self, name, off, size):
-        with open(os.path.join(self.data, name), "rb") as fh:
+        if "!" in name:
+            bundle_rel, cab_name = name.split("!", 1)
+            cab = self._get_bundle_cab(bundle_rel, cab_name)
+            return cab[off:off + size]
+        with open(os.path.join(self.data, name.replace("\\", "/")), "rb") as fh:
             fh.seek(off)
             return fh.read(size)
 
 
-def index_copy(copy):
-    data = copy.data
-    log("Leyendo la copia:", data)
-    tex, tex_lower, aud, fonts = defaultdict(list), defaultdict(list), defaultdict(list), {}
-    env = UnityPy.load(data)
-    top = set(os.listdir(data))
+def _index_env_objects(env, tex, tex_lower, aud, fonts, vids, source_prefix=None, allowed_top=None):
     for o in env.objects:
-        if o.assets_file is None or os.path.basename(o.assets_file.name) not in top \
-                or not os.path.isfile(os.path.join(data, os.path.basename(o.assets_file.name))):
+        if o.assets_file is None:
             continue
+        af_name = os.path.basename(o.assets_file.name)
+        if allowed_top is not None:
+            if af_name not in allowed_top:
+                continue
         tn = o.type.name
         if tn == "Texture2D":
             t, fmt, mips, sd = tex_info(o)
             if t.m_Width == 0:
                 continue
-            loc = texture_loc(o, t, sd)
+            if source_prefix is None:
+                loc = texture_loc(o, t, sd)
+            elif sd is not None and sd.size:
+                loc = Loc(f"{source_prefix}!{os.path.basename(sd.path)}", sd.offset, sd.size)
+            else:
+                data = bytes(t.image_data)
+                loc = Loc(f"{source_prefix}!{af_name}", find_in_raw(o, data), len(data))
             mips = mips or 1
             _, total = levels(fmt, t.m_Width, t.m_Height, mips) if fmt in BPP or fmt in ("DXT1", "DXT5") else ([], -1)
             if total != loc.size:
@@ -213,9 +299,12 @@ def index_copy(copy):
         elif tn == "AudioClip":
             a = o.read()
             r = a.m_Resource
+            src_name = os.path.basename(r.m_Source)
+            if source_prefix is not None:
+                src_name = f"{source_prefix}!{src_name}"
             aud[a.m_Name].append(dict(
                 name=a.m_Name,
-                loc=Loc(os.path.basename(r.m_Source), r.m_Offset, r.m_Size),
+                loc=Loc(src_name, r.m_Offset, r.m_Size),
                 fmt=a.m_CompressionFormat,
                 freq=a.m_Frequency,
                 ch=a.m_Channels,
@@ -226,9 +315,60 @@ def index_copy(copy):
             f = o.read()
             fd = bytes(bytearray(f.m_FontData)) if f.m_FontData else b""
             if len(fd) > 1024:
-                fonts[hashlib.sha1(fd).hexdigest()] = Loc(os.path.basename(o.assets_file.name), find_in_raw(o, fd), len(fd))
-    log("  texturas %d, audios %d, fuentes %d" % (sum(map(len, tex.values())), sum(map(len, aud.values())), len(fonts)))
-    return tex, tex_lower, aud, fonts
+                src_name = af_name if source_prefix is None else f"{source_prefix}!{af_name}"
+                fonts[hashlib.sha1(fd).hexdigest()] = Loc(src_name, find_in_raw(o, fd), len(fd))
+        elif tn == "VideoClip":
+            v = o.read()
+            r = v.m_ExternalResources
+            if r is not None and r.m_Size > 0:
+                src_name = os.path.basename(r.m_Source)
+                if source_prefix is not None:
+                    src_name = f"{source_prefix}!{src_name}"
+                vids[v.m_Name].append(dict(
+                    name=v.m_Name,
+                    loc=Loc(src_name, r.m_Offset, r.m_Size),
+                ))
+
+
+def index_copy(copy):
+    data = copy.data
+    log("Leyendo la copia:", data)
+    tex, tex_lower, aud, fonts, vids = defaultdict(list), defaultdict(list), defaultdict(list), {}, defaultdict(list)
+    env = UnityPy.load(data)
+    top = {n for n in os.listdir(data) if os.path.isfile(os.path.join(data, n))}
+    _index_env_objects(env, tex, tex_lower, aud, fonts, vids, source_prefix=None, allowed_top=top)
+
+    # Index Addressables bundles (StreamingAssets/aa/StandaloneWindows64/*.bundle)
+    # using raw unpacked UnityFS nodes so byte offsets match CrowObbBuilder.unpackUnityFs bit-for-bit.
+    aa_dir = os.path.join(data, "StreamingAssets", "aa", "StandaloneWindows64")
+    if os.path.isdir(aa_dir):
+        for fname in sorted(os.listdir(aa_dir)):
+            if not fname.endswith(".bundle"):
+                continue
+            bpath = os.path.join(aa_dir, fname)
+            if not os.path.isfile(bpath):
+                continue
+            brel = os.path.relpath(bpath, data).replace("\\", "/")
+            log("  Leyendo bundle Addressables:", brel)
+            cabs = unpack_unityfs_nodes(bpath)
+            copy._bundle_cabs[brel] = cabs
+            benv = UnityPy.Environment()
+            for cname, cbytes in cabs.items():
+                if cname.endswith(".resS") or cname.endswith(".resource"):
+                    benv.cabs[cname] = io.BytesIO(cbytes)
+            for cname, cbytes in cabs.items():
+                if cname.endswith(".resS") or cname.endswith(".resource"):
+                    continue
+                try:
+                    benv.load_file(io.BytesIO(cbytes), name=cname)
+                except Exception:
+                    pass
+            _index_env_objects(benv, tex, tex_lower, aud, fonts, vids, source_prefix=brel, allowed_top=None)
+
+    log("  texturas %d, audios %d, fuentes %d, vídeos %d" % (
+        sum(map(len, tex.values())), sum(map(len, aud.values())), len(fonts), sum(map(len, vids.values()))
+    ))
+    return tex, tex_lower, aud, fonts, vids
 
 
 class Gen:
@@ -264,8 +404,9 @@ class Gen:
         self.port_items = []
 
     def src(self, name):
-        if name not in self.srcs:
-            self.srcs[name] = self.copy.size(name)
+        real = name.split("!", 1)[0].replace("\\", "/")
+        if real not in self.srcs:
+            self.srcs[real] = self.copy.size(real)
         return name
 
     def entry(self, base):
@@ -388,7 +529,7 @@ class Gen:
                 self.fill(entry, loc.off + oo, osz, s["loc"].f, s["loc"].off + so, osz, "copy")
             self.report["texturas parcheadas"] += 1
 
-    def audio(self, saud):
+    def audio(self, saud, svids):
         clips = defaultdict(list)
         for lg, o in self.iter_objects("AudioClip"):
             a = o.read()
@@ -399,13 +540,23 @@ class Gen:
                 s = min(cands, key=lambda c: (abs(c["length"] - a.m_Length), c["ch"] != a.m_Channels))
             if s is None:
                 self.port_items.append("audio " + a.m_Name)
-            clips[os.path.basename(r.m_Source)].append((r.m_Offset, r.m_Size, lg, o, a, s))
+            clips[os.path.basename(r.m_Source)].append(("audio", r.m_Offset, r.m_Size, lg, o, a, s))
+        for lg, o in self.iter_objects("VideoClip"):
+            v = o.read()
+            r = v.m_ExternalResources
+            if r is None or r.m_Size == 0 or not r.m_Source:
+                continue
+            cands = svids.get(v.m_Name) or svids.get(re.sub(r"_\d+$", "", v.m_Name), [])
+            s = cands[0] if cands else None
+            if s is None:
+                self.port_items.append("video " + v.m_Name)
+            clips[os.path.basename(r.m_Source)].append(("video", r.m_Offset, r.m_Size, lg, o, v, s))
         for res, lst in clips.items():
             entry = self.entry(res)
             old = bytes(self.molde[entry])
             new = bytearray()
             pending = []
-            for off, size, lg, o, a, s in sorted(lst, key=lambda x: x[0]):
+            for kind, off, size, lg, o, obj, s in sorted(lst, key=lambda x: x[1]):
                 while len(new) % 32:
                     new.append(0)
                 pos = len(new)
@@ -416,11 +567,31 @@ class Gen:
                     nsize = s["loc"].size
                     new += bytes(nsize)
                     pending.append((pos, nsize, s))
-                    self.report["audios"] += 1
-                self.patch_clip(lg, o, a, pos, nsize, s)
+                    self.report["videos" if kind == "video" else "audios"] += 1
+                if kind == "audio":
+                    self.patch_clip(lg, o, obj, pos, nsize, s)
+                else:
+                    self.patch_video(lg, o, obj, pos, nsize)
             self.molde[entry] = new
             for pos, nsize, s in pending:
                 self.cmds[entry].append((pos, nsize, self.src(s["loc"].f), s["loc"].off, nsize, "copy", 0, 0))
+
+    def patch_video(self, entry, o, v, offset, size):
+        buf = self.molde[entry]
+        r = v.m_ExternalResources
+        raw = bytes(buf[o.byte_start:o.byte_start + o.byte_size])
+        src_bytes = r.m_Source.encode("utf-8")
+        src_idx = raw.find(src_bytes)
+        if src_idx < 0:
+            raise RuntimeError("No se encontró m_Source en VideoClip %s" % v.m_Name)
+        search_from = src_idx + len(src_bytes)
+        needle = struct.pack("<QQ", r.m_Offset, r.m_Size)
+        pos = raw.find(needle, search_from)
+        if pos < 0:
+            raise RuntimeError("No se encontró StreamedResource (off=%d, size=%d) en VideoClip %s" % (r.m_Offset, r.m_Size, v.m_Name))
+        if raw.find(needle, pos + 1) >= 0:
+            raise RuntimeError("Coincidencia ambigua de StreamedResource en VideoClip %s" % v.m_Name)
+        struct.pack_into("<QQ", buf, o.byte_start + pos, offset, size)
 
     def patch_clip(self, entry, o, a, offset, size, s):
         buf = self.molde[entry]
@@ -571,12 +742,12 @@ def main():
     apk, obb, out, data_dir = sys.argv[1:5]
     check_apk_clean(apk)
     copy = Copy(data_dir)
-    stex, stex_lower, saud, sfonts = index_copy(copy)
+    stex, stex_lower, saud, sfonts, svids = index_copy(copy)
     g = Gen(obb, copy)
     log("Texturas…")
     g.textures(stex, stex_lower)
-    log("Audio…")
-    g.audio(saud)
+    log("Audio y vídeos…")
+    g.audio(saud, svids)
     log("Fuentes…")
     g.fonts(sfonts)
     log("Resumen:", dict(g.report))

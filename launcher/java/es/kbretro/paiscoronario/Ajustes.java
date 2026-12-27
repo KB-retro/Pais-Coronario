@@ -61,6 +61,19 @@ final class Ajustes {
         return new File(carpetaPersistente(c), "Saves");
     }
 
+    static String leerManifestIdApk(Context c) {
+        try (java.io.InputStream in = c.getAssets().open("cc/manifest.tsv");
+             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            for (int i = 0; i < 16 && (line = r.readLine()) != null; i++) {
+                if (line.startsWith("V\t")) {
+                    return line.substring(2).trim();
+                }
+            }
+        } catch (IOException ignored) {}
+        return "";
+    }
+
     @SuppressWarnings("deprecation")
     static File obbArchivo(Context c) {
         long verCode = 1;
@@ -72,8 +85,11 @@ final class Ajustes {
         String pkg = c.getPackageName();
         File expected = new File(obbDir, "main." + verCode + "." + pkg + ".obb");
         if (!expected.isFile() || expected.length() <= 1024L) {
-            // Al actualizar la APK cambia versionCode: migrar el OBB anterior al nuevo nombre sin pedir el ZIP de nuevo.
-            if (obbDir != null && obbDir.isDirectory()) {
+            // Al actualizar la APK cambia versionCode: migrar el OBB anterior solo si el ID de manifiesto coincide.
+            String apkId = leerManifestIdApk(c);
+            String savedId = obbId(c);
+            boolean compatible = apkId.isEmpty() || apkId.equals(savedId);
+            if (compatible && obbDir != null && obbDir.isDirectory()) {
                 File[] files = obbDir.listFiles();
                 if (files != null) {
                     String prefix = "main.";

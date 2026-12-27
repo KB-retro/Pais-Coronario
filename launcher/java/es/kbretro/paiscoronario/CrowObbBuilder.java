@@ -2,17 +2,24 @@ package es.kbretro.paiscoronario;
 
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.zip.CRC32;
 
 /** Genera la OBB de la APK genérica de Crow Country a partir del molde, el manifiesto y los
@@ -416,5 +423,212 @@ public final class CrowObbBuilder {
             int rgb = (r[k] << 16) | (g[k] << 8) | bl[k];
             out[i] = dxt5 ? ((out[i] & 0xFF000000) | rgb) : ((a[k] << 24) | rgb);
         }
+    }
+
+    /** Desempaqueta un bundle UnityFS (.bundle) en streaming (memoria acotada < 64 MB)
+     *  devolviendo el mapa nombre_en_minusculas -> File para cada CAB extraído. */
+    public static Map<String, File> unpackUnityFs(File bundleFile, File outDir) throws IOException {
+        if (!outDir.exists() && !outDir.mkdirs()) {
+            throw new IOException("No se pudo crear carpeta temporal: " + outDir.getAbsolutePath());
+        }
+        Map<String, File> result = new HashMap<>();
+        try (RandomAccessFile raf = new RandomAccessFile(bundleFile, "r")) {
+            String sig = readCString(raf);
+            if (!"UnityFS".equals(sig)) {
+                throw new IOException("Bundle UnityFS inválido (" + sig + "): " + bundleFile.getName());
+            }
+            raf.readInt(); // version
+            readCString(raf); // unityVersion
+            readCString(raf); // unityRevision
+            long totalSize = raf.readLong();
+            long csize = raf.readInt() & 0xFFFFFFFFL;
+            long usize = raf.readInt() & 0xFFFFFFFFL;
+            int flags = raf.readInt();
+            if ((flags & 0x200) != 0) {
+                long pos = raf.getFilePointer();
+                long rem = pos & 15L;
+                if (rem != 0) raf.seek(pos + (16L - rem));
+            }
+            long dataStart;
+            byte[] biRaw = new byte[(int) csize];
+            if ((flags & 0x80) != 0) {
+                dataStart = raf.getFilePointer();
+                raf.seek(Math.min(raf.length(), totalSize) - csize);
+                raf.readFully(biRaw);
+                raf.seek(dataStart);
+            } else {
+                raf.readFully(biRaw);
+                if ((flags & 0x200) != 0) {
+                    long pos = raf.getFilePointer();
+                    long rem = pos & 15L;
+                    if (rem != 0) raf.seek(pos + (16L - rem));
+                }
+                dataStart = raf.getFilePointer();
+            }
+
+            int biComp = flags & 0x3F;
+            byte[] biData;
+            if (biComp == 0) {
+                biData = biRaw;
+            } else if (biComp == 2 || biComp == 3) {
+                biData = decompressLz4Block(biRaw, 0, biRaw.length, (int) usize);
+            } else {
+                throw new IOException("Compresión blocksInfo no soportada: " + biComp);
+            }
+
+            DataInputStream br = new DataInputStream(new ByteArrayInputStream(biData));
+            br.skipBytes(16); // uncompressedDataHash
+            int blockCount = br.readInt();
+            long[] blockUncomp = new long[blockCount];
+            long[] blockComp = new long[blockCount];
+            int[] blockFlags = new int[blockCount];
+            for (int i = 0; i < blockCount; i++) {
+                blockUncomp[i] = br.readInt() & 0xFFFFFFFFL;
+                blockComp[i] = br.readInt() & 0xFFFFFFFFL;
+                blockFlags[i] = br.readUnsignedShort();
+            }
+            int nodeCount = br.readInt();
+            long[] nodeOffset = new long[nodeCount];
+            long[] nodeSize = new long[nodeCount];
+            String[] nodeName = new String[nodeCount];
+            File[] nodeOutFiles = new File[nodeCount];
+            RandomAccessFile[] nodeHandles = new RandomAccessFile[nodeCount];
+            try {
+                for (int i = 0; i < nodeCount; i++) {
+                    nodeOffset[i] = br.readLong();
+                    nodeSize[i] = br.readLong();
+                    br.readInt(); // nodeFlags
+                    String rawPath = readCString(br);
+                    int slash = Math.max(rawPath.lastIndexOf('/'), rawPath.lastIndexOf('\\'));
+                    String base = slash >= 0 ? rawPath.substring(slash + 1) : rawPath;
+                    if (base.isEmpty() || ".".equals(base) || "..".equals(base)) {
+                        throw new IOException("Nombre de nodo UnityFS inválido: " + rawPath);
+                    }
+                    nodeName[i] = base;
+                    File dst = new File(outDir, base);
+                    nodeOutFiles[i] = dst;
+                    nodeHandles[i] = new RandomAccessFile(dst, "rw");
+                    nodeHandles[i].setLength(nodeSize[i]);
+                    result.put(base.toLowerCase(Locale.ROOT), dst);
+                }
+
+                raf.seek(dataStart);
+                long uncompPos = 0;
+                byte[] ioBuf = new byte[256 * 1024];
+                for (int b = 0; b < blockCount; b++) {
+                    int comp = blockFlags[b] & 0x3F;
+                    long us = blockUncomp[b];
+                    long cs = blockComp[b];
+                    if (comp == 0) {
+                        long left = us;
+                        long chunkPos = uncompPos;
+                        while (left > 0) {
+                            int want = (int) Math.min(ioBuf.length, left);
+                            raf.readFully(ioBuf, 0, want);
+                            writeBlockOverlap(ioBuf, want, chunkPos, nodeOffset, nodeSize, nodeHandles);
+                            chunkPos += want;
+                            left -= want;
+                        }
+                    } else if (comp == 2 || comp == 3) {
+                        byte[] compBuf = new byte[(int) cs];
+                        raf.readFully(compBuf);
+                        byte[] decompBuf = decompressLz4Block(compBuf, 0, compBuf.length, (int) us);
+                        writeBlockOverlap(decompBuf, decompBuf.length, uncompPos, nodeOffset, nodeSize, nodeHandles);
+                    } else {
+                        throw new IOException("Compresión de bloque UnityFS no soportada: " + comp);
+                    }
+                    uncompPos += us;
+                }
+            } finally {
+                for (RandomAccessFile h : nodeHandles) {
+                    if (h != null) {
+                        try { h.close(); } catch (IOException ignored) {}
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static void writeBlockOverlap(byte[] buf, int bufLen, long blockStart,
+                                          long[] nodeOffset, long[] nodeSize,
+                                          RandomAccessFile[] nodeHandles) throws IOException {
+        long blockEnd = blockStart + bufLen;
+        for (int n = 0; n < nodeOffset.length; n++) {
+            long nStart = nodeOffset[n];
+            long nEnd = nStart + nodeSize[n];
+            long a = Math.max(blockStart, nStart);
+            long b = Math.min(blockEnd, nEnd);
+            if (a < b) {
+                RandomAccessFile out = nodeHandles[n];
+                out.seek(a - nStart);
+                out.write(buf, (int) (a - blockStart), (int) (b - a));
+            }
+        }
+    }
+
+    private static String readCString(RandomAccessFile raf) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(32);
+        int ch;
+        while ((ch = raf.read()) != -1 && ch != 0) {
+            baos.write(ch);
+        }
+        return baos.toString("UTF-8");
+    }
+
+    private static String readCString(DataInputStream in) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(32);
+        int ch;
+        while ((ch = in.read()) != -1 && ch != 0) {
+            baos.write(ch);
+        }
+        return baos.toString("UTF-8");
+    }
+
+    private static byte[] decompressLz4Block(byte[] src, int srcOff, int srcLen, int dstLen) throws IOException {
+        byte[] dst = new byte[dstLen];
+        int ip = srcOff;
+        int ipEnd = srcOff + srcLen;
+        int op = 0;
+        while (ip < ipEnd && op < dstLen) {
+            int token = src[ip++] & 0xFF;
+            int litLen = token >>> 4;
+            if (litLen == 15) {
+                int s;
+                do {
+                    if (ip >= ipEnd) throw new IOException("LZ4 literal length truncado");
+                    s = src[ip++] & 0xFF;
+                    litLen += s;
+                } while (s == 255);
+            }
+            if (ip + litLen > ipEnd || op + litLen > dstLen) {
+                throw new IOException("LZ4 literal fuera de rango");
+            }
+            System.arraycopy(src, ip, dst, op, litLen);
+            ip += litLen;
+            op += litLen;
+            if (op >= dstLen || ip >= ipEnd) break;
+            if (ip + 2 > ipEnd) throw new IOException("LZ4 offset truncado");
+            int offset = (src[ip++] & 0xFF) | ((src[ip++] & 0xFF) << 8);
+            if (offset == 0 || op - offset < 0) throw new IOException("LZ4 offset inválido: " + offset);
+            int matchLen = (token & 0x0F) + 4;
+            if ((token & 0x0F) == 15) {
+                int s;
+                do {
+                    if (ip >= ipEnd) throw new IOException("LZ4 match length truncado");
+                    s = src[ip++] & 0xFF;
+                    matchLen += s;
+                } while (s == 255);
+            }
+            if (op + matchLen > dstLen) throw new IOException("LZ4 match fuera de rango");
+            for (int k = 0; k < matchLen; k++) {
+                dst[op + k] = dst[op - offset + k];
+            }
+            op += matchLen;
+        }
+        if (op != dstLen) {
+            throw new IOException("LZ4 tamaño descomprimido inesperado: " + op + " vs " + dstLen);
+        }
+        return dst;
     }
 }

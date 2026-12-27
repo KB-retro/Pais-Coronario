@@ -180,7 +180,9 @@ namespace PaisCoronario.AndroidPort
             for (int i = 0; i < cams.Length; i++)
             {
                 var c = cams[i];
-                if (c == null || c == _letterboxClearCam || c.targetTexture != null) continue;
+                if (c == null || c == _letterboxClearCam) continue;
+                bool hasCamFx = c.gameObject.GetComponent("CrowCountryCamEffect") != null;
+                if (c.targetTexture != null && !hasCamFx) continue;
                 var fx = c.GetComponent<PaisCoronarioPostFX>();
                 if (fx == null)
                 {
@@ -334,6 +336,7 @@ namespace PaisCoronario.AndroidPort
         }
 
         private static Camera _letterboxClearCam;
+        public static Rect CurrentViewport { get; private set; } = new Rect(0f, 0f, 1f, 1f);
 
         public static void ApplyResponsiveAspect()
         {
@@ -360,6 +363,7 @@ namespace PaisCoronario.AndroidPort
                 }
             }
 
+            CurrentViewport = viewport;
             EnsureLetterboxClearCamera(viewport.width < 0.999f || viewport.height < 0.999f);
 
             // 1. Expand all CanvasScalers (via reflection so com.unity.ugui is optional at compile time)
@@ -389,9 +393,11 @@ namespace PaisCoronario.AndroidPort
             for (int i = 0; i < cams.Length; i++)
             {
                 var c = cams[i];
-                if (c == null || c == _letterboxClearCam || c.targetTexture != null) continue;
+                if (c == null || c == _letterboxClearCam) continue;
+                bool hasCamFx = c.gameObject.GetComponent("CrowCountryCamEffect") != null;
+                if (c.targetTexture != null && !hasCamFx) continue;
                 c.aspect = targetAspect;
-                c.rect = viewport;
+                c.rect = hasCamFx ? new Rect(0f, 0f, 1f, 1f) : viewport;
             }
         }
 
