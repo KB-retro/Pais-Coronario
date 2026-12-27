@@ -438,6 +438,10 @@ namespace Code.com.sfbgames.crowcountry
                 'Directory.CreateDirectory("Saves");',
                 'Directory.CreateDirectory(System.IO.Path.Combine(Application.persistentDataPath, "Saves"));',
             )
+            sv = sv.replace(
+                'File.Open(filePath, FileMode.OpenOrCreate)',
+                'File.Open(filePath, FileMode.Create)',
+            )
             with open(save_cs_path, "w", encoding="utf-8") as f:
                 f.write(sv)
 

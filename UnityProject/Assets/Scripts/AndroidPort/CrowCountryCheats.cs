@@ -39,9 +39,30 @@ namespace PaisCoronario.AndroidPort
         private PropertyInfo _intValProp;
         private PropertyInfo _boolValProp;
 
-        private readonly Dictionary<string, float> _floatMaxCache = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, int> _intMaxCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, float> _frozenTimers = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _intMaxLookup = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, float> _floatMaxLookup = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly HashSet<string> ExactAmmoNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Ammo in Clip", "Ammo in Box", "Handgun Ammo",
+            "Shotgun in Clip", "Shotgun in Box", "Shotgun Ammo",
+            "Magnum in Clip", "Magnum in Box", "Magnum Ammo",
+            "Flame in Clip", "Flame in Box",
+            "Grenades"
+        };
+
+        private static readonly HashSet<string> ExactRankCounterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Heals Used", "Deaths", "Saves Count"
+        };
+
+        private static readonly HashSet<string> ExactUnlockBoolNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "BonusItem1", "BonusItem2", "BonusItem3",
+            "Crow Hat", "Crow Hat Ever",
+            "SecretCostume", "SecretMap",
+            "Handgun Laser", "Shotgun Laser", "Magnum Laser"
+        };
 
         // FullBright backup
         private bool _ambientSaved;
@@ -65,7 +86,6 @@ namespace PaisCoronario.AndroidPort
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             _ambientSaved = false;
-            _frozenTimers.Clear();
             ApplySpeed();
             ApplyFullBright();
         }
@@ -79,7 +99,6 @@ namespace PaisCoronario.AndroidPort
             _unlockAll = AndroidPortBootstrap.ReadLauncherBool("PC_Cheat_UnlockAll", false);
             _speedIdx = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_Cheat_Speed", 2), 0, SpeedValues.Length - 1);
 
-            if (!_freezeTimer) _frozenTimers.Clear();
             ApplySpeed();
             ApplyFullBright();
         }
@@ -194,6 +213,9 @@ namespace PaisCoronario.AndroidPort
                 object globals = _globalVarsProp.GetValue(null, null);
                 if (globals == null) return;
 
+                _floatMaxLookup.Clear();
+                _intMaxLookup.Clear();
+
                 if (_floatVarsProp != null && _floatValProp != null)
                 {
                     var floats = _floatVarsProp.GetValue(globals, null) as IEnumerable;
@@ -204,35 +226,34 @@ namespace PaisCoronario.AndroidPort
                             if (v == null) continue;
                             string name = _varNameProp.GetValue(v, null) as string;
                             if (string.IsNullOrEmpty(name)) continue;
+                            if (string.Equals(name, "MAX Health", StringComparison.OrdinalIgnoreCase))
+                            {
+                                float mhVal = (float)_floatValProp.GetValue(v, null);
+                                if (mhVal > 0f) _floatMaxLookup["Health"] = mhVal;
+                            }
+                            else if (name.EndsWith(" MAX", StringComparison.OrdinalIgnoreCase))
+                            {
+                                _floatMaxLookup[name.Substring(0, name.Length - 4)] = (float)_floatValProp.GetValue(v, null);
+                            }
+                        }
+
+                        foreach (object v in floats)
+                        {
+                            if (v == null) continue;
+                            string name = _varNameProp.GetValue(v, null) as string;
+                            if (string.IsNullOrEmpty(name)) continue;
                             float val = (float)_floatValProp.GetValue(v, null);
 
-                            if (_godMode && IsHealthName(name))
+                            if (_godMode && string.Equals(name, "Health", StringComparison.OrdinalIgnoreCase))
                             {
-                                if (!_floatMaxCache.TryGetValue(name, out float maxVal) || val > maxVal)
-                                {
-                                    maxVal = Mathf.Max(val, 100f);
-                                    _floatMaxCache[name] = maxVal;
-                                }
-                                if (val < maxVal) _floatValProp.SetValue(v, maxVal, null);
+                                float maxHp = _floatMaxLookup.TryGetValue("Health", out float mh) && mh > 0f ? mh : 100f;
+                                if (val < maxHp) _floatValProp.SetValue(v, maxHp, null);
                             }
-                            else if (_infiniteAmmo && IsAmmoName(name))
+                            else if (_infiniteAmmo && ExactAmmoNames.Contains(name))
                             {
-                                if (!_floatMaxCache.TryGetValue(name, out float maxAmmo) || val > maxAmmo)
+                                if (_floatMaxLookup.TryGetValue(name, out float cap) && cap > 0f && val < cap)
                                 {
-                                    maxAmmo = Mathf.Max(val, 99f);
-                                    _floatMaxCache[name] = maxAmmo;
-                                }
-                                if (val < maxAmmo) _floatValProp.SetValue(v, maxAmmo, null);
-                            }
-                            else if (_freezeTimer && IsTimerName(name))
-                            {
-                                if (!_frozenTimers.TryGetValue(name, out float frozen))
-                                {
-                                    _frozenTimers[name] = val;
-                                }
-                                else if (Mathf.Abs(val - frozen) > 0.01f)
-                                {
-                                    _floatValProp.SetValue(v, frozen, null);
+                                    _floatValProp.SetValue(v, cap, null);
                                 }
                             }
                         }
@@ -250,24 +271,38 @@ namespace PaisCoronario.AndroidPort
                             string name = _varNameProp.GetValue(v, null) as string;
                             if (string.IsNullOrEmpty(name)) continue;
                             int val = (int)_intValProp.GetValue(v, null);
-
-                            if (_godMode && IsHealthName(name))
+                            if (string.Equals(name, "MAX Health", StringComparison.OrdinalIgnoreCase) && val > 0)
                             {
-                                if (!_intMaxCache.TryGetValue(name, out int maxVal) || val > maxVal)
-                                {
-                                    maxVal = Mathf.Max(val, 100);
-                                    _intMaxCache[name] = maxVal;
-                                }
-                                if (val < maxVal) _intValProp.SetValue(v, maxVal, null);
+                                _intMaxLookup["Health"] = val;
                             }
-                            else if (_infiniteAmmo && IsAmmoName(name))
+                            else if (name.EndsWith(" MAX", StringComparison.OrdinalIgnoreCase))
                             {
-                                if (!_intMaxCache.TryGetValue(name, out int maxAmmo) || val > maxAmmo)
+                                _intMaxLookup[name.Substring(0, name.Length - 4)] = val;
+                            }
+                        }
+
+                        foreach (object v in ints)
+                        {
+                            if (v == null) continue;
+                            string name = _varNameProp.GetValue(v, null) as string;
+                            if (string.IsNullOrEmpty(name)) continue;
+                            int val = (int)_intValProp.GetValue(v, null);
+
+                            if (_godMode && string.Equals(name, "Health", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int maxHp = _intMaxLookup.TryGetValue("Health", out int mh) && mh > 0 ? mh : 100;
+                                if (val < maxHp) _intValProp.SetValue(v, maxHp, null);
+                            }
+                            else if (_infiniteAmmo && ExactAmmoNames.Contains(name))
+                            {
+                                if (_intMaxLookup.TryGetValue(name, out int cap) && cap > 0 && val < cap)
                                 {
-                                    maxAmmo = Mathf.Max(val, 99);
-                                    _intMaxCache[name] = maxAmmo;
+                                    _intValProp.SetValue(v, cap, null);
                                 }
-                                if (val < maxAmmo) _intValProp.SetValue(v, maxAmmo, null);
+                            }
+                            else if (_freezeTimer && ExactRankCounterNames.Contains(name) && val != 0)
+                            {
+                                _intValProp.SetValue(v, 0, null);
                             }
                         }
                     }
@@ -284,15 +319,11 @@ namespace PaisCoronario.AndroidPort
                             string name = _varNameProp.GetValue(v, null) as string;
                             if (string.IsNullOrEmpty(name)) continue;
 
-                            if (_godMode && ContainsAny(name, "invinc", "godmode", "nodamage", "immortal"))
+                            if (_godMode && string.Equals(name, "InfiniteHealth", StringComparison.OrdinalIgnoreCase))
                             {
                                 _boolValProp.SetValue(v, true, null);
                             }
-                            else if (_infiniteAmmo && ContainsAny(name, "infiniteammo", "unlimitedammo", "infammo"))
-                            {
-                                _boolValProp.SetValue(v, true, null);
-                            }
-                            else if (_unlockAll && ContainsAny(name, "unlock", "bonus", "cheat", "allweapons", "medals"))
+                            else if (_unlockAll && ExactUnlockBoolNames.Contains(name))
                             {
                                 _boolValProp.SetValue(v, true, null);
                             }
@@ -301,25 +332,6 @@ namespace PaisCoronario.AndroidPort
                 }
             }
             catch (Exception) { }
-        }
-
-        private static bool IsHealthName(string name) =>
-            ContainsAny(name, "health", "playerhp", "currenthp", "mara_hp", "vida", "salud");
-
-        private static bool IsAmmoName(string name) =>
-            ContainsAny(name, "ammo", "bullet", "shell", "magnum", "shotgun", "flame", "grenade", "medkit", "clip");
-
-        private static bool IsTimerName(string name) =>
-            ContainsAny(name, "playtime", "gametime", "speedrun", "timer", "elapsed");
-
-        private static bool ContainsAny(string src, params string[] terms)
-        {
-            for (int i = 0; i < terms.Length; i++)
-            {
-                if (src.IndexOf(terms[i], StringComparison.OrdinalIgnoreCase) >= 0)
-                    return true;
-            }
-            return false;
         }
     }
 }
