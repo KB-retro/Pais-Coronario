@@ -205,9 +205,8 @@ namespace PaisCoronario.AndroidPort
         private float _touchCamRX;
         private float _touchCamSmoothRX;
 
-        // Smart Aim hold + toggle state
+        // Aim toggle: un toque activa, otro desactiva
         private bool _aimToggle;
-        private float _aimPressStart;
         private bool _aimWasDown;
 
         private struct TouchBtn
@@ -341,7 +340,7 @@ namespace PaisCoronario.AndroidPort
             // 10 hitbox entries (9 visible controls):
             //   0 interact    = pad_interact    -> Right Button (4)  CONFIRM/INTERACT/USE
             //   1 run         = pad_run         -> Down Button (2)   CANCEL/HOLD TO RUN/QUICK TURN
-            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (smart hold + tap toggle)
+            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (tap toggle)
             //   3 shoot       = pad_reload      -> Combat Shoot (20) REVOLVER (side-by-side next to Aim)
             //   4 reload      = pad_ammo_reload -> Combat Reload (22) BULLETS+ARROWS
             //   5 lantern     = pad_lantern     -> Left Button (3)   FLASHLIGHT/GRENADE
@@ -788,16 +787,15 @@ namespace PaisCoronario.AndroidPort
             bool bL2 = (pEffective & BIT_L2) != 0 || pL2 > 0.35f;
             bool bR2 = (pEffective & BIT_R2) != 0 || pR2 > 0.35f;
 
-            // Cancel toggled Aim when running, opening map/inventory/pause, or using physical run/menu
-            if (IsTouchActionHeld(2) || IsTouchActionHeld(6) || IsTouchActionHeld(8) || IsTouchActionHeld(5)
-                || bB || (pEffective & (BIT_START | BIT_SELECT)) != 0 || !_touchVisible)
+            // El apuntado fijo solo se cancela al abrir mapa, inventario o pausa
+            if (IsTouchActionHeld(6) || IsTouchActionHeld(8) || IsTouchActionHeld(5)
+                || (pEffective & (BIT_START | BIT_SELECT)) != 0 || !_touchVisible)
             {
                 _aimToggle = false;
             }
 
-            // Touch combat helpers: Aim (red crosshair) supports hold OR tap toggle; Shoot (revolver) & Reload auto-raise briefly if tapped alone
-            bool touchAimHeld = IsTouchActionHeld(21);
-            bool touchAim = touchAimHeld || _aimToggle;
+            // Touch combat helpers: Aim (red crosshair) is a tap toggle; Shoot (revolver) & Reload auto-raise briefly if tapped alone
+            bool touchAim = _aimToggle;
             bool touchShoot = IsTouchActionHeld(20);
             bool touchReload = IsTouchActionHeld(22);
             if (touchShoot)
@@ -1142,20 +1140,9 @@ namespace PaisCoronario.AndroidPort
                 _buttons[i].WasHeld = _buttons[i].Held;
             }
 
-            // Smart Aim hold + tap-toggle on button index 2 (ActionId 21)
+            // Apuntar: cada pulsación alterna el estado; no hace falta mantener el dedo
             bool aimDown = (_buttons.Length > 2 && _buttons[2].Held);
-            if (aimDown && !_aimWasDown)
-            {
-                _aimPressStart = Time.unscaledTime;
-            }
-            else if (!aimDown && _aimWasDown)
-            {
-                float heldSec = Time.unscaledTime - _aimPressStart;
-                if (heldSec < 0.32f)
-                {
-                    _aimToggle = !_aimToggle;
-                }
-            }
+            if (aimDown && !_aimWasDown) _aimToggle = !_aimToggle;
             _aimWasDown = aimDown;
 
             if (openQuickMenu)
