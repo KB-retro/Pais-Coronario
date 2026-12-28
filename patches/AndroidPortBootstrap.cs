@@ -58,6 +58,8 @@ namespace PaisCoronario.AndroidPort
             EnforceControllerMode();
             CacheGameplayFilterFromAssets();
             CheckPendingSidecarRestore(scene);
+            _barrasAjustadas.Clear();
+            _nextBarFix = 0f;
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
             _nextControlModeCheck = Time.realtimeSinceStartup + 0.25f;
         }
@@ -94,7 +96,10 @@ namespace PaisCoronario.AndroidPort
         private float _fpsInicio;
         private int _fpsFotogramas;
         private int _fps;
+        private GUIStyle _fpsStyle;
+        private int _fpsStyleFontSize;
         private float _nextBarFix;
+        private readonly HashSet<int> _barrasAjustadas = new HashSet<int>();
 
         private void Start()
         {
@@ -129,9 +134,14 @@ namespace PaisCoronario.AndroidPort
                 return;
             }
             if (!_verFps) return;
-            var style = new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(14, Screen.height / 40) };
-            style.normal.textColor = Color.white;
-            GUI.Box(new Rect(8, 8, style.fontSize * 6f, style.fontSize * 1.8f), _fps + " FPS", style);
+            int fontSize = Mathf.Max(14, Screen.height / 40);
+            if (_fpsStyle == null || _fpsStyleFontSize != fontSize)
+            {
+                _fpsStyleFontSize = fontSize;
+                _fpsStyle = new GUIStyle(GUI.skin.box) { fontSize = fontSize };
+                _fpsStyle.normal.textColor = Color.white;
+            }
+            GUI.Box(new Rect(8, 8, fontSize * 6f, fontSize * 1.8f), _fps + " FPS", _fpsStyle);
         }
 
         // En pantallas 4:3 las barras pensadas para 16:9 se quedan flotando y dejan una raya
@@ -139,7 +149,7 @@ namespace PaisCoronario.AndroidPort
         private void AjustarBarrasInferiores()
         {
             if (Time.realtimeSinceStartup < _nextBarFix) return;
-            _nextBarFix = Time.realtimeSinceStartup + 0.25f;
+            _nextBarFix = Time.realtimeSinceStartup + 0.5f;
             if ((float)Screen.width / Mathf.Max(1, Screen.height) > 1.5f) return;
             if (ReadLauncherInt("PC_AspectMode", 0) != 0) return;
 
@@ -147,8 +157,9 @@ namespace PaisCoronario.AndroidPort
             foreach (CanvasRenderer r in FindObjectsOfType<CanvasRenderer>())
             {
                 var rt = r.transform as RectTransform;
+                if (rt == null || _barrasAjustadas.Contains(rt.GetInstanceID())) continue;
                 Canvas canvas = r.GetComponentInParent<Canvas>();
-                if (rt == null || canvas == null) continue;
+                if (canvas == null) continue;
                 Canvas raiz = canvas.rootCanvas;
                 if (raiz.renderMode == RenderMode.WorldSpace) continue;
                 Camera cam = raiz.renderMode == RenderMode.ScreenSpaceOverlay ? null : raiz.worldCamera;
@@ -164,6 +175,7 @@ namespace PaisCoronario.AndroidPort
                 if (hueco < 0.08f || hueco > 0.14f) continue;
 
                 rt.offsetMin -= new Vector2(0f, abajo.y * rt.rect.height / alto);
+                _barrasAjustadas.Add(rt.GetInstanceID());
             }
         }
 
@@ -560,8 +572,8 @@ namespace PaisCoronario.AndroidPort
                 if (localDist > 30f) near = Mathf.Max(near, Mathf.Min(150f, localDist * 0.4f));
             }
             if (c.fieldOfView < 15f && c.farClipPlane >= 500f) near = Mathf.Max(near, 10f);
-            // Cámara de salas (fov ~13, near 0.1, far 24): subir near multiplica la precisión
-            else if (!c.orthographic && c.fieldOfView < 15f) near = Mathf.Max(near, 3f);
+            // Cámara de salas (fov ~13, near 0.1, far 24): subir near multiplica la precisión (1.5f en planos cortos <=40 para no recortar)
+            else if (!c.orthographic && c.fieldOfView < 15f) near = Mathf.Max(near, c.farClipPlane <= 40f ? 1.5f : 3f);
             c.nearClipPlane = near;
 
             // Si el juego dibuja en una textura con profundidad de 16 bits, subirla a 24

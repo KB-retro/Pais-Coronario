@@ -58,6 +58,8 @@ namespace PaisCoronario.AndroidPort
             EnforceControllerMode();
             CacheGameplayFilterFromAssets();
             CheckPendingSidecarRestore(scene);
+            _barrasAjustadas.Clear();
+            _nextBarFix = 0f;
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
             _nextControlModeCheck = Time.realtimeSinceStartup + 0.25f;
         }
@@ -85,9 +87,103 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
+        // Tapa negra al arrancar: oculta los primeros fotogramas, que salen a medio dibujar
+        private const float SegundosTapa = 3f;
+        private float _tapaHasta = -1f;
+
+        private bool _verFps;
+        private float _nextFpsPref;
+        private float _fpsInicio;
+        private int _fpsFotogramas;
+        private int _fps;
+        private GUIStyle _fpsStyle;
+        private int _fpsStyleFontSize;
+        private float _nextBarFix;
+        private readonly HashSet<int> _barrasAjustadas = new HashSet<int>();
+
+        private void Start()
+        {
+            _tapaHasta = Time.realtimeSinceStartup + SegundosTapa;
+        }
+
+        private void ActualizarFps()
+        {
+            float ahora = Time.realtimeSinceStartup;
+            if (ahora >= _nextFpsPref)
+            {
+                _nextFpsPref = ahora + 1f;
+                _verFps = ReadLauncherBool("PC_FpsCounter", false);
+            }
+            _fpsFotogramas++;
+            if (ahora - _fpsInicio >= 0.5f)
+            {
+                _fps = Mathf.RoundToInt(_fpsFotogramas / (ahora - _fpsInicio));
+                _fpsFotogramas = 0;
+                _fpsInicio = ahora;
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (Time.realtimeSinceStartup < _tapaHasta)
+            {
+                GUI.depth = -1000;
+                GUI.color = Color.black;
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                return;
+            }
+            if (!_verFps) return;
+            int fontSize = Mathf.Max(14, Screen.height / 40);
+            if (_fpsStyle == null || _fpsStyleFontSize != fontSize)
+            {
+                _fpsStyleFontSize = fontSize;
+                _fpsStyle = new GUIStyle(GUI.skin.box) { fontSize = fontSize };
+                _fpsStyle.normal.textColor = Color.white;
+            }
+            GUI.Box(new Rect(8, 8, fontSize * 6f, fontSize * 1.8f), _fps + " FPS", _fpsStyle);
+        }
+
+        // En pantallas 4:3 las barras pensadas para 16:9 se quedan flotando y dejan una raya
+        // debajo: las barras anchas y bajas que acaban en ese borde se alargan hasta abajo.
+        private void AjustarBarrasInferiores()
+        {
+            if (Time.realtimeSinceStartup < _nextBarFix) return;
+            _nextBarFix = Time.realtimeSinceStartup + 0.5f;
+            if ((float)Screen.width / Mathf.Max(1, Screen.height) > 1.5f) return;
+            if (ReadLauncherInt("PC_AspectMode", 0) != 0) return;
+
+            var esquinas = new Vector3[4];
+            foreach (CanvasRenderer r in FindObjectsOfType<CanvasRenderer>())
+            {
+                var rt = r.transform as RectTransform;
+                if (rt == null || _barrasAjustadas.Contains(rt.GetInstanceID())) continue;
+                Canvas canvas = r.GetComponentInParent<Canvas>();
+                if (canvas == null) continue;
+                Canvas raiz = canvas.rootCanvas;
+                if (raiz.renderMode == RenderMode.WorldSpace) continue;
+                Camera cam = raiz.renderMode == RenderMode.ScreenSpaceOverlay ? null : raiz.worldCamera;
+
+                rt.GetWorldCorners(esquinas);
+                Vector2 abajo = RectTransformUtility.WorldToScreenPoint(cam, esquinas[0]);
+                Vector2 arriba = RectTransformUtility.WorldToScreenPoint(cam, esquinas[2]);
+                float ancho = arriba.x - abajo.x;
+                float alto = arriba.y - abajo.y;
+                float hueco = abajo.y / Screen.height;
+
+                if (ancho < Screen.width * 0.98f || alto < Screen.height * 0.03f || alto > Screen.height * 0.2f) continue;
+                if (hueco < 0.08f || hueco > 0.14f) continue;
+
+                rt.offsetMin -= new Vector2(0f, abajo.y * rt.rect.height / alto);
+                _barrasAjustadas.Add(rt.GetInstanceID());
+            }
+        }
+
         private void LateUpdate()
         {
             AdjustCameraNearClipForGles(Camera.main);
+            AjustarBarrasInferiores();
+            ActualizarFps();
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -467,25 +563,27 @@ namespace PaisCoronario.AndroidPort
                 origNear = c.nearClipPlane;
                 _origNear[cid] = origNear;
             }
+            // GLES3 tiene poca precisión de profundidad lejos de la cámara: acercar el plano
+            // near a la escena es lo que más reduce el z-fighting de paredes casi coplanares.
+            float near = origNear;
             if (c.transform.parent != null)
             {
                 float localDist = Mathf.Abs(c.transform.localPosition.z);
-                if (localDist > 100f)
-                {
-                    c.nearClipPlane = Mathf.Max(origNear, Mathf.Min(150f, localDist * 0.4f));
-                }
-                else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
-                {
-                    c.nearClipPlane = 0.5f;
-                }
-                else
-                {
-                    c.nearClipPlane = origNear;
-                }
+                if (localDist > 30f) near = Mathf.Max(near, Mathf.Min(150f, localDist * 0.4f));
             }
-            else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
+            if (c.fieldOfView < 15f && c.farClipPlane >= 500f) near = Mathf.Max(near, 10f);
+            // Cámara de salas (fov ~13, near 0.1, far 24): subir near multiplica la precisión (1.5f en planos cortos <=40 para no recortar)
+            else if (!c.orthographic && c.fieldOfView < 15f) near = Mathf.Max(near, c.farClipPlane <= 40f ? 1.5f : 3f);
+            c.nearClipPlane = near;
+
+            // Si el juego dibuja en una textura con profundidad de 16 bits, subirla a 24
+            RenderTexture rt = c.targetTexture;
+            if (rt != null && rt.depth > 0 && rt.depth < 24)
             {
-                c.nearClipPlane = 0.5f;
+                Debug.Log("[PaisCoronario] RT " + rt.name + " profundidad " + rt.depth + " -> 24");
+                rt.Release();
+                rt.depth = 24;
+                rt.Create();
             }
         }
 

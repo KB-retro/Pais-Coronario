@@ -1111,6 +1111,12 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 notificarUnity();
                             }
                         });
+                filaOpcion("Contador de FPS",
+                        new String[] { "No", "Sí" },
+                        new Valor() {
+                            public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
+                        });
                 filaOpcion("Escala de resolución",
                         new String[] { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x" },
                         new Valor() {

@@ -103,6 +103,93 @@ public final class LanzadorActivity extends Activity {
         private float crowScaleDp;
         private float nextCrowSec;
 
+        // Ambiente: niebla, ascuas, llovizna, relámpagos y ojo del cuervo gigante
+        private final Paint nieblaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint puntoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lluviaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float[][] ascuas = new float[36][4];  // x, fase, velocidad, tamaño
+        private final float[][] gotas = new float[70][3];   // x, fase, velocidad
+        private final float[] lineas = new float[70 * 4];
+        private float rayoSec = 8f;
+
+        private void iniciarAmbiente() {
+            nieblaPaint.setShader(new RadialGradient(0f, 0f, 1f,
+                    new int[] { Color.argb(70, 170, 190, 200), Color.argb(30, 170, 190, 200), Color.argb(0, 170, 190, 200) },
+                    new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+            lluviaPaint.setColor(Color.argb(45, 190, 210, 230));
+            lluviaPaint.setStrokeWidth(Estilo.dp(getContext(), 1));
+            for (float[] a : ascuas) {
+                a[0] = 0.60f + rng.nextFloat() * 0.38f;
+                a[1] = rng.nextFloat();
+                a[2] = 0.05f + rng.nextFloat() * 0.09f;
+                a[3] = 0.8f + rng.nextFloat() * 1.6f;
+            }
+            for (float[] g : gotas) {
+                g[0] = rng.nextFloat() * 1.1f;
+                g[1] = rng.nextFloat();
+                g[2] = 0.9f + rng.nextFloat() * 0.7f;
+            }
+        }
+
+        private void dibujarAmbiente(Canvas canvas, float t, int vw, int vh,
+                                     float offX, float offY, float drawW, float drawH) {
+            // Niebla baja en dos sentidos
+            for (int i = 0; i < 6; i++) {
+                float v = (i % 2 == 0 ? 0.018f : -0.012f) * (1f + i * 0.12f);
+                float p = (i / 6f + t * v) % 1f;
+                if (p < 0f) p += 1f;
+                canvas.save();
+                canvas.translate((p * 1.6f - 0.3f) * vw,
+                        offY + drawH * ((esCuadrado ? 0.73f : 0.69f) + 0.035f * (i % 3)));
+                canvas.scale(vw * 0.28f, vh * 0.09f);
+                canvas.drawCircle(0f, 0f, 1f, nieblaPaint);
+                canvas.restore();
+            }
+
+            // Ojo del cuervo gigante: latido lento
+            float ojoX = offX + drawW * 0.822f;
+            float ojoY = offY + drawH * (esCuadrado ? 0.425f : 0.294f);
+            float latido = (float) Math.pow(0.5 + 0.5 * Math.sin(t * 0.9), 3);
+            for (int k = 3; k >= 1; k--) {
+                puntoPaint.setColor(Color.argb(Math.round(latido * 110f / k), 255, 214, 120));
+                canvas.drawCircle(ojoX, ojoY, drawW * 0.006f * k, puntoPaint);
+            }
+
+            // Ascuas que suben junto a la valla
+            float unidad = Estilo.dp(getContext(), 1);
+            for (float[] a : ascuas) {
+                float p = (a[1] + t * a[2]) % 1f;
+                float x = offX + drawW * a[0] + (float) Math.sin(t * 1.7f + a[1] * 20f) * unidad * 9f;
+                float y = offY + drawH * (0.92f - p * 0.55f);
+                int alfa = Math.round(210f * (float) Math.sin(Math.PI * p));
+                puntoPaint.setColor(Color.argb(Math.max(0, alfa), 255, 150, 50));
+                canvas.drawCircle(x, y, a[3] * unidad, puntoPaint);
+            }
+
+            // Llovizna
+            for (int i = 0; i < gotas.length; i++) {
+                float[] g = gotas[i];
+                float p = (g[1] + t * g[2]) % 1f;
+                float x = (g[0] - p * 0.08f) * vw;
+                float y = p * vh * 1.05f - vh * 0.05f;
+                lineas[i * 4] = x;
+                lineas[i * 4 + 1] = y;
+                lineas[i * 4 + 2] = x - vw * 0.004f;
+                lineas[i * 4 + 3] = y + vh * 0.035f;
+            }
+            canvas.drawLines(lineas, lluviaPaint);
+
+            // Relámpago suave cada 14-28 s (un solo destello)
+            float d = t - rayoSec;
+            if (d >= 0f) {
+                if (d < 0.5f) {
+                    canvas.drawColor(Color.argb(Math.round(55f * (1f - d / 0.5f)), 190, 205, 240));
+                } else {
+                    rayoSec = t + 14f + rng.nextFloat() * 14f;
+                }
+            }
+        }
+
         FondoVivoView(android.content.Context c, boolean esCuadrado) {
             super(c);
             this.esCuadrado = esCuadrado;
@@ -123,6 +210,7 @@ public final class LanzadorActivity extends Activity {
                 };
             }
             cuervoPaint.setStyle(Paint.Style.FILL);
+            iniciarAmbiente();
             setClickable(false);
             setFocusable(false);
             inicioMs = SystemClock.uptimeMillis();
@@ -157,6 +245,8 @@ public final class LanzadorActivity extends Activity {
             float drawH = srcH * scale;
             float offX = (vw - drawW) * 0.5f;
             float offY = (vh - drawH) * 0.5f;
+
+            dibujarAmbiente(canvas, t, vw, vh, offX, offY, drawW, drawH);
 
             // 1) Parpadeo suave en lámparas de fuego y respiración sutil en linterna
             for (int i = 0; i < luces.length; i++) {
@@ -556,7 +646,23 @@ public final class LanzadorActivity extends Activity {
             return false;
         }
         String apkId = Ajustes.leerManifestIdApk(this);
-        return apkId.isEmpty() || apkId.equals(Ajustes.obbId(this));
+        if (apkId.isEmpty() || apkId.equals(Ajustes.obbId(this))) return true;
+        // Respaldo junto a la OBB, por si la preferencia guardada se ha perdido
+        if (apkId.equals(leerIdJuntoObb(obb))) {
+            Ajustes.setObbId(this, apkId);
+            return true;
+        }
+        return false;
+    }
+
+    private static String leerIdJuntoObb(File obb) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.FileReader(obb.getPath() + ".id"))) {
+            String s = r.readLine();
+            return s == null ? "" : s.trim();
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     private void jugar() {
@@ -695,17 +801,25 @@ public final class LanzadorActivity extends Activity {
     }
 
     private static int prioridadBso(String pathLower) {
-        boolean esAudio = pathLower.endsWith(".mp3") || pathLower.endsWith(".ogg") || pathLower.endsWith(".wav");
-        if (!esAudio) return 0;
-        if (pathLower.contains("welcome to crow country")) return 4;
-        if (pathLower.contains("you came back")) return 3;
-        if (pathLower.contains("original soundtrack") || pathLower.contains("soundtrack")) return 2;
-        return 1;
+        boolean esMp3Ogg = pathLower.endsWith(".mp3") || pathLower.endsWith(".ogg");
+        boolean esWavM4a = pathLower.endsWith(".wav") || pathLower.endsWith(".m4a");
+        boolean esFlac = pathLower.endsWith(".flac");
+        if (!esMp3Ogg && !esWavM4a && !esFlac) return 0;
+        int base;
+        if (pathLower.contains("welcome to crow country")) base = 40;
+        else if (pathLower.contains("you came back")) base = 30;
+        else if (pathLower.contains("original soundtrack") || pathLower.contains("soundtrack")) base = 20;
+        else base = 10;
+        if (esMp3Ogg) return base + 2;
+        if (esWavM4a) return base + 1;
+        return base;
     }
 
     private static String extensionAudio(String pathLower) {
         if (pathLower.endsWith(".ogg")) return ".ogg";
         if (pathLower.endsWith(".wav")) return ".wav";
+        if (pathLower.endsWith(".m4a")) return ".m4a";
+        if (pathLower.endsWith(".flac")) return ".flac";
         return ".mp3";
     }
 
@@ -840,6 +954,9 @@ public final class LanzadorActivity extends Activity {
                 }
             }
             Ajustes.setObbId(this, obbId);
+            try (OutputStream o = new FileOutputStream(destino.getPath() + ".id")) {
+                o.write(obbId.getBytes(StandardCharsets.UTF_8));
+            }
         } finally {
             for (FileChannel ch : canales.values()) {
                 try { ch.close(); } catch (IOException ignored) {}
@@ -984,6 +1101,7 @@ public final class LanzadorActivity extends Activity {
                 }
 
                 if (bsoCopiada && bsoTmp.isFile()) {
+                    MusicaLanzador.parar();
                     limpiarBsoAnterior(bsoDir, bsoTmp);
                     File destinoBso = new File(bsoDir, "bso_tema" + mejorExtBso);
                     if (!bsoTmp.renameTo(destinoBso)) {
@@ -1012,7 +1130,7 @@ public final class LanzadorActivity extends Activity {
             ui.post(() -> {
                 try { dialogo.dismiss(); } catch (Exception ignored) {}
                 if (fallo == null) {
-                    MusicaLanzador.actualizar(this);
+                    MusicaLanzador.recargar(this);
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
@@ -1081,6 +1199,7 @@ public final class LanzadorActivity extends Activity {
                     Uri bsoUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, foundBsoDoc[0]);
                     long escrito = copiarUriAArchivo(bsoUri, bsoTmp);
                     if (escrito > 200 * 1024) {
+                        MusicaLanzador.parar();
                         limpiarBsoAnterior(bsoDir, bsoTmp);
                         File dst = new File(bsoDir, "bso_tema" + foundBsoExt[0]);
                         if (bsoTmp.renameTo(dst)) bsoCopiada = true;
@@ -1122,7 +1241,7 @@ public final class LanzadorActivity extends Activity {
             ui.post(() -> {
                 try { dialogo.dismiss(); } catch (Exception ignored) {}
                 if (fallo == null) {
-                    MusicaLanzador.actualizar(this);
+                    MusicaLanzador.recargar(this);
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
@@ -1278,13 +1397,14 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onStop() {
         if (fondoVivo != null) fondoVivo.detener();
-        MusicaLanzador.salir();
+        MusicaLanzador.salir(this);
         super.onStop();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        MusicaLanzador.asegurar(this);
         if (fondo != null) {
             int bgId = Estilo.fondoPantalla(this);
             if (bgId != 0) fondo.setImageResource(bgId);

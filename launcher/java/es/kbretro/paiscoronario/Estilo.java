@@ -408,7 +408,6 @@ final class Estilo {
 
     /** Placa metálica para pestañas y botones (roja activa / gris inactiva). */
     static Drawable pestana(Context c, boolean activa) {
-        boolean ancha = !esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_activa" : "marco_pestana");
         if (bmp != null) return new ExtremosDrawable(bmp, 70);
         return fondo(c, activa ? Color.argb(190, 176, 36, 44) : Color.argb(140, 34, 40, 56), 10);
@@ -416,7 +415,6 @@ final class Estilo {
 
     /** Barra metálica remachada con brillo ámbar para filas de opciones. */
     static Drawable fila(Context c) {
-        boolean cuad = esPantallaCuadrada(c);
         boolean ancha = !esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, ancha ? "marco_fila_169" : "marco_fila_43");
         if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 36 : 64);
@@ -425,7 +423,6 @@ final class Estilo {
 
     /** Barra ancha metálica para pies de ayuda o encabezados. */
     static Drawable barra(Context c) {
-        boolean cuad = esPantallaCuadrada(c);
         boolean ancha = !esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, ancha ? "marco_barra_169" : "marco_barra_43");
         if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 48 : 72);

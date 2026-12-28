@@ -287,6 +287,30 @@ public final class EditarTactilActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (getIntent() != null && getIntent().getBooleanExtra("desde_lanzador", false)) {
+            MusicaLanzador.entrar(this);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (getIntent() != null && getIntent().getBooleanExtra("desde_lanzador", false)) {
+            MusicaLanzador.asegurar(this);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (getIntent() != null && getIntent().getBooleanExtra("desde_lanzador", false)) {
+            MusicaLanzador.salir(this);
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (items != null) {
             for (Item it : items) {

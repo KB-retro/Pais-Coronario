@@ -268,8 +268,14 @@ public final class BackupActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        MusicaLanzador.asegurar(this);
+    }
+
+    @Override
     protected void onStop() {
-        MusicaLanzador.salir();
+        MusicaLanzador.salir(this);
         super.onStop();
     }
 

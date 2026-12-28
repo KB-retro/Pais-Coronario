@@ -676,12 +676,6 @@ public final class LanzadorActivity extends Activity {
             return;
         }
         if (apkTieneMolde() && !obbListo()) {
-            // Diagnóstico: decir por qué se vuelven a preparar los datos
-            Toast.makeText(this, !Ajustes.obbArchivo(this).isFile()
-                    ? "Preparando datos: no existe la OBB"
-                    : "Preparando datos: OBB de otra versión (" + Ajustes.obbId(this)
-                        + " / " + Ajustes.leerManifestIdApk(this) + ")",
-                    Toast.LENGTH_LONG).show();
             String savedUri = Ajustes.safUri(this);
             if (savedUri != null && !savedUri.isEmpty()) {
                 reconstruirObbAutomaticamente(Uri.parse(savedUri), Ajustes.dataSource(this));
@@ -807,17 +801,25 @@ public final class LanzadorActivity extends Activity {
     }
 
     private static int prioridadBso(String pathLower) {
-        boolean esAudio = pathLower.endsWith(".mp3") || pathLower.endsWith(".ogg") || pathLower.endsWith(".wav");
-        if (!esAudio) return 0;
-        if (pathLower.contains("welcome to crow country")) return 4;
-        if (pathLower.contains("you came back")) return 3;
-        if (pathLower.contains("original soundtrack") || pathLower.contains("soundtrack")) return 2;
-        return 1;
+        boolean esMp3Ogg = pathLower.endsWith(".mp3") || pathLower.endsWith(".ogg");
+        boolean esWavM4a = pathLower.endsWith(".wav") || pathLower.endsWith(".m4a");
+        boolean esFlac = pathLower.endsWith(".flac");
+        if (!esMp3Ogg && !esWavM4a && !esFlac) return 0;
+        int base;
+        if (pathLower.contains("welcome to crow country")) base = 40;
+        else if (pathLower.contains("you came back")) base = 30;
+        else if (pathLower.contains("original soundtrack") || pathLower.contains("soundtrack")) base = 20;
+        else base = 10;
+        if (esMp3Ogg) return base + 2;
+        if (esWavM4a) return base + 1;
+        return base;
     }
 
     private static String extensionAudio(String pathLower) {
         if (pathLower.endsWith(".ogg")) return ".ogg";
         if (pathLower.endsWith(".wav")) return ".wav";
+        if (pathLower.endsWith(".m4a")) return ".m4a";
+        if (pathLower.endsWith(".flac")) return ".flac";
         return ".mp3";
     }
 
@@ -1099,6 +1101,7 @@ public final class LanzadorActivity extends Activity {
                 }
 
                 if (bsoCopiada && bsoTmp.isFile()) {
+                    MusicaLanzador.parar();
                     limpiarBsoAnterior(bsoDir, bsoTmp);
                     File destinoBso = new File(bsoDir, "bso_tema" + mejorExtBso);
                     if (!bsoTmp.renameTo(destinoBso)) {
@@ -1127,7 +1130,7 @@ public final class LanzadorActivity extends Activity {
             ui.post(() -> {
                 try { dialogo.dismiss(); } catch (Exception ignored) {}
                 if (fallo == null) {
-                    MusicaLanzador.actualizar(this);
+                    MusicaLanzador.recargar(this);
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
@@ -1196,6 +1199,7 @@ public final class LanzadorActivity extends Activity {
                     Uri bsoUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, foundBsoDoc[0]);
                     long escrito = copiarUriAArchivo(bsoUri, bsoTmp);
                     if (escrito > 200 * 1024) {
+                        MusicaLanzador.parar();
                         limpiarBsoAnterior(bsoDir, bsoTmp);
                         File dst = new File(bsoDir, "bso_tema" + foundBsoExt[0]);
                         if (bsoTmp.renameTo(dst)) bsoCopiada = true;
@@ -1237,7 +1241,7 @@ public final class LanzadorActivity extends Activity {
             ui.post(() -> {
                 try { dialogo.dismiss(); } catch (Exception ignored) {}
                 if (fallo == null) {
-                    MusicaLanzador.actualizar(this);
+                    MusicaLanzador.recargar(this);
                     Toast.makeText(this,
                             autoReconstruir
                                     ? "Datos actualizados"
@@ -1393,13 +1397,14 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onStop() {
         if (fondoVivo != null) fondoVivo.detener();
-        MusicaLanzador.salir();
+        MusicaLanzador.salir(this);
         super.onStop();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        MusicaLanzador.asegurar(this);
         if (fondo != null) {
             int bgId = Estilo.fondoPantalla(this);
             if (bgId != 0) fondo.setImageResource(bgId);

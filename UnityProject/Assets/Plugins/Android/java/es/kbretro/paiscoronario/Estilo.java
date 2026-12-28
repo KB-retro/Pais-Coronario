@@ -105,50 +105,94 @@ final class Estilo {
         return b;
     }
 
-    /** Dibuja un marco 9-slice escalando solo el centro para mantener remaches y esquinas nítidos. */
-    private static final class NineSliceDrawable extends Drawable {
+    /** Panel: esquinas a escala uniforme y bordes en mosaico, para que los remaches sigan redondos. */
+    private static final class PanelDrawable extends Drawable {
         private final Bitmap bmp;
-        private final int sL, sT, sR, sB;
-        private final int dL, dT, dR, dB;
+        private final int s;                 // grosor del borde en el PNG
+        private final int d;                 // esquina en pantalla
+        private final int g;                 // grosor del marco en el PNG, sin el interior
+        private final int tx0, tx1, ly0, ly1; // un periodo de remaches (horizontal y vertical)
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Rect src = new Rect();
-        private final Rect dst = new Rect();
+        private final RectF dst = new RectF();
 
-        NineSliceDrawable(Bitmap bmp, int sL, int sT, int sR, int sB, int dL, int dT, int dR, int dB) {
-            this.bmp = bmp;
-            this.sL = sL;
-            this.sT = sT;
-            this.sR = sR;
-            this.sB = sB;
-            this.dL = dL;
-            this.dT = dT;
-            this.dR = dR;
-            this.dB = dB;
+        PanelDrawable(Bitmap bmp, int s, int g, int d, int tx0, int tx1, int ly0, int ly1) {
+            this.bmp = bmp; this.s = s; this.g = g; this.d = d;
+            this.tx0 = tx0; this.tx1 = tx1; this.ly0 = ly0; this.ly1 = ly1;
         }
 
-        @Override public void draw(Canvas canvas) {
+        private void trozo(Canvas c, int l, int t, int r, int b, float dl, float dt, float dr, float db) {
+            src.set(l, t, r, b);
+            dst.set(dl, dt, dr, db);
+            c.drawBitmap(bmp, src, dst, paint);
+        }
+
+        @Override public void draw(Canvas c) {
             Rect b = getBounds();
-            if (bmp == null || bmp.isRecycled() || b.isEmpty()) return;
+            if (bmp.isRecycled() || b.isEmpty()) return;
             int bw = bmp.getWidth(), bh = bmp.getHeight();
-            int dl = Math.min(dL, b.width() / 2);
-            int dr = Math.min(dR, b.width() - dl);
-            int dt = Math.min(dT, b.height() / 2);
-            int db = Math.min(dB, b.height() - dt);
+            int k = Math.min(d, Math.min(b.width(), b.height()) / 2);
+            float esc = k / (float) s;
+            int l = b.left, t = b.top, r = b.right, bt = b.bottom;
 
-            int[] sx = { 0, sL, bw - sR, bw };
-            int[] sy = { 0, sT, bh - sB, bh };
-            int[] dx = { b.left, b.left + dl, b.right - dr, b.right };
-            int[] dy = { b.top, b.top + dt, b.bottom - db, b.bottom };
+            float m = g * esc;
+            trozo(c, g, g, bw - g, bh - g, l + m, t + m, r - m, bt - m);
 
-            for (int row = 0; row < 3; row++) {
-                if (dy[row + 1] <= dy[row] || sy[row + 1] <= sy[row]) continue;
-                for (int col = 0; col < 3; col++) {
-                    if (dx[col + 1] <= dx[col] || sx[col + 1] <= sx[col]) continue;
-                    src.set(sx[col], sy[row], sx[col + 1], sy[row + 1]);
-                    dst.set(dx[col], dy[row], dx[col + 1], dy[row + 1]);
-                    canvas.drawBitmap(bmp, src, dst, paint);
+            float largo = b.width() - 2 * k;
+            if (largo > 0) {
+                int n = Math.max(1, Math.round(largo / ((tx1 - tx0) * esc)));
+                for (int i = 0; i < n; i++) {
+                    float x0 = l + k + largo * i / n, x1 = l + k + largo * (i + 1) / n;
+                    trozo(c, tx0, 0, tx1, g, x0, t, x1, t + m);
+                    trozo(c, tx0, bh - g, tx1, bh, x0, bt - m, x1, bt);
                 }
             }
+            float alto = b.height() - 2 * k;
+            if (alto > 0) {
+                int n = Math.max(1, Math.round(alto / ((ly1 - ly0) * esc)));
+                for (int i = 0; i < n; i++) {
+                    float y0 = t + k + alto * i / n, y1 = t + k + alto * (i + 1) / n;
+                    trozo(c, 0, ly0, g, ly1, l, y0, l + m, y1);
+                    trozo(c, bw - g, ly0, bw, ly1, r - m, y0, r, y1);
+                }
+            }
+
+            trozo(c, 0, 0, s, s, l, t, l + k, t + k);
+            trozo(c, bw - s, 0, bw, s, r - k, t, r, t + k);
+            trozo(c, 0, bh - s, s, bh, l, bt - k, l + k, bt);
+            trozo(c, bw - s, bh - s, bw, bh, r - k, bt - k, r, bt);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Filas, barras y pestañas: los extremos escalan según la altura (sin deformar); solo se estira el centro. */
+    private static final class ExtremosDrawable extends Drawable {
+        private final Bitmap bmp;
+        private final int cap;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Rect src = new Rect();
+        private final RectF dst = new RectF();
+
+        ExtremosDrawable(Bitmap bmp, int cap) { this.bmp = bmp; this.cap = cap; }
+
+        private void trozo(Canvas c, int l, int r, float dl, float dr) {
+            Rect b = getBounds();
+            src.set(l, 0, r, bmp.getHeight());
+            dst.set(dl, b.top, dr, b.bottom);
+            c.drawBitmap(bmp, src, dst, paint);
+        }
+
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            if (bmp.isRecycled() || b.isEmpty()) return;
+            int bw = bmp.getWidth();
+            float w = Math.min(cap * (b.height() / (float) bmp.getHeight()), b.width() / 2f);
+            trozo(c, cap, bw - cap, b.left + w, b.right - w);
+            trozo(c, 0, cap, b.left, b.left + w);
+            trozo(c, bw - cap, bw, b.right - w, b.right);
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
@@ -353,16 +397,9 @@ final class Estilo {
         boolean cuad = esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, cuad ? "marco_panel_43" : "marco_panel_169");
         if (bmp != null) {
-            if (cuad) {
-                return new NineSliceDrawable(bmp, 152, 152, 152, 152,
-                        dp(c, 44), dp(c, 44), dp(c, 44), dp(c, 44));
-            }
-            return new NineSliceDrawable(bmp, 96, 96, 96, 96,
-                    dp(c, 38), dp(c, 36), dp(c, 38), dp(c, 36));
-        }
-        bmp = cargarBmp(c, "marco_panel");
-        if (bmp != null) {
-            return new NineSliceDrawable(bmp, 96, 96, 96, 96, dp(c, 38), dp(c, 36), dp(c, 38), dp(c, 36));
+            return cuad
+                    ? new PanelDrawable(bmp, 152, 92, dp(c, 44), 235, 321, 287, 425)
+                    : new PanelDrawable(bmp, 96, 64, dp(c, 38), 168, 246, 205, 278);
         }
         GradientDrawable g = fondo(c, PANEL, 18);
         g.setStroke(dp(c, 2), Color.argb(200, 240, 168, 64));
@@ -372,43 +409,23 @@ final class Estilo {
     /** Placa metálica para pestañas y botones (roja activa / gris inactiva). */
     static Drawable pestana(Context c, boolean activa) {
         Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_activa" : "marco_pestana");
-        if (bmp != null) {
-            return new NineSliceDrawable(bmp, 56, 28, 56, 28, dp(c, 18), dp(c, 9), dp(c, 18), dp(c, 9));
-        }
+        if (bmp != null) return new ExtremosDrawable(bmp, 70);
         return fondo(c, activa ? Color.argb(190, 176, 36, 44) : Color.argb(140, 34, 40, 56), 10);
     }
 
     /** Barra metálica remachada con brillo ámbar para filas de opciones. */
     static Drawable fila(Context c) {
-        boolean cuad = esPantallaCuadrada(c);
-        Bitmap bmp = cargarBmp(c, cuad ? "marco_fila_43" : "marco_fila_169");
-        if (bmp != null) {
-            if (cuad) {
-                return new NineSliceDrawable(bmp, 54, 20, 54, 20, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
-            }
-            return new NineSliceDrawable(bmp, 34, 10, 34, 10, dp(c, 16), dp(c, 5), dp(c, 16), dp(c, 5));
-        }
-        bmp = cargarBmp(c, "marco_fila");
-        if (bmp != null) {
-            return new NineSliceDrawable(bmp, 34, 10, 34, 10, dp(c, 16), dp(c, 5), dp(c, 16), dp(c, 5));
-        }
+        boolean ancha = !esPantallaCuadrada(c);
+        Bitmap bmp = cargarBmp(c, ancha ? "marco_fila_169" : "marco_fila_43");
+        if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 36 : 64);
         return fondo(c, Color.argb(145, 30, 36, 48), 10);
     }
 
     /** Barra ancha metálica para pies de ayuda o encabezados. */
     static Drawable barra(Context c) {
-        boolean cuad = esPantallaCuadrada(c);
-        Bitmap bmp = cargarBmp(c, cuad ? "marco_barra_43" : "marco_barra_169");
-        if (bmp != null) {
-            if (cuad) {
-                return new NineSliceDrawable(bmp, 64, 22, 64, 22, dp(c, 22), dp(c, 8), dp(c, 22), dp(c, 8));
-            }
-            return new NineSliceDrawable(bmp, 42, 16, 42, 16, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
-        }
-        bmp = cargarBmp(c, "marco_barra");
-        if (bmp != null) {
-            return new NineSliceDrawable(bmp, 42, 16, 42, 16, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
-        }
+        boolean ancha = !esPantallaCuadrada(c);
+        Bitmap bmp = cargarBmp(c, ancha ? "marco_barra_169" : "marco_barra_43");
+        if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 48 : 72);
         return fondo(c, Color.argb(140, 22, 26, 36), 8);
     }
 
@@ -464,7 +481,9 @@ final class Estilo {
             v.setDefaultFocusHighlightEnabled(false);
         }
         final GradientDrawable borde = new GradientDrawable();
-        borde.setColor(Color.TRANSPARENT);
+        borde.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        borde.setColors(new int[] {
+                Color.argb(95, 196, 44, 58), Color.argb(30, 240, 168, 64), Color.argb(95, 196, 44, 58) });
         borde.setCornerRadius(dp(c, radio));
         borde.setStroke(dp(c, 2.2f), CIAN);
         v.setOnFocusChangeListener((view, tiene) -> {

@@ -219,7 +219,9 @@ public final class OpcionesActivity extends Activity {
                         new PrefValor(c, PrefValor.TOUCH));
                 Button btnEditarTactil = Estilo.boton(this, "✋  Editar posición de controles táctiles", false);
                 Estilo.foco(btnEditarTactil, 8, () -> desplazar.centrarSuave(btnEditarTactil));
-                btnEditarTactil.setOnClickListener(v -> startActivity(new android.content.Intent(this, EditarTactilActivity.class)));
+                btnEditarTactil.setOnClickListener(v -> startActivity(
+                        new android.content.Intent(this, EditarTactilActivity.class)
+                                .putExtra("desde_lanzador", true)));
                 LinearLayout.LayoutParams lpe = new LinearLayout.LayoutParams(-1, -2);
                 lpe.topMargin = Estilo.dp(this, 2);
                 lpe.bottomMargin = Estilo.dp(this, 6);
@@ -616,8 +618,14 @@ public final class OpcionesActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        MusicaLanzador.asegurar(this);
+    }
+
+    @Override
     protected void onStop() {
-        MusicaLanzador.salir();
+        MusicaLanzador.salir(this);
         super.onStop();
     }
 

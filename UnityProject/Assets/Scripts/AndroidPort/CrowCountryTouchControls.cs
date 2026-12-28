@@ -205,9 +205,8 @@ namespace PaisCoronario.AndroidPort
         private float _touchCamRX;
         private float _touchCamSmoothRX;
 
-        // Smart Aim hold + toggle state
+        // Aim toggle: un toque activa, otro desactiva
         private bool _aimToggle;
-        private float _aimPressStart;
         private bool _aimWasDown;
 
         private struct TouchBtn
@@ -333,15 +332,13 @@ namespace PaisCoronario.AndroidPort
         }
 
         private Rect _lastSafeArea;
-        private float _shootHoldTime;
-        private float _reloadHoldTime;
 
         private void InitButtons()
         {
             // 10 hitbox entries (9 visible controls):
             //   0 interact    = pad_interact    -> Right Button (4)  CONFIRM/INTERACT/USE
             //   1 run         = pad_run         -> Down Button (2)   CANCEL/HOLD TO RUN/QUICK TURN
-            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (smart hold + tap toggle)
+            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (tap toggle)
             //   3 shoot       = pad_reload      -> Combat Shoot (20) REVOLVER (side-by-side next to Aim)
             //   4 reload      = pad_ammo_reload -> Combat Reload (22) BULLETS+ARROWS
             //   5 lantern     = pad_lantern     -> Left Button (3)   FLASHLIGHT/GRENADE
@@ -788,37 +785,20 @@ namespace PaisCoronario.AndroidPort
             bool bL2 = (pEffective & BIT_L2) != 0 || pL2 > 0.35f;
             bool bR2 = (pEffective & BIT_R2) != 0 || pR2 > 0.35f;
 
-            // Cancel toggled Aim when running, opening map/inventory/pause, or using physical run/menu
-            if (IsTouchActionHeld(2) || IsTouchActionHeld(6) || IsTouchActionHeld(8) || IsTouchActionHeld(5)
-                || bB || (pEffective & (BIT_START | BIT_SELECT)) != 0 || !_touchVisible)
+            // El apuntado fijo solo se cancela al abrir mapa, inventario o pausa
+            if (IsTouchActionHeld(6) || IsTouchActionHeld(8) || IsTouchActionHeld(5)
+                || (pEffective & (BIT_START | BIT_SELECT)) != 0 || !_touchVisible)
             {
                 _aimToggle = false;
             }
 
-            // Touch combat helpers: Aim (red crosshair) supports hold OR tap toggle; Shoot (revolver) & Reload auto-raise briefly if tapped alone
-            bool touchAimHeld = IsTouchActionHeld(21);
-            bool touchAim = touchAimHeld || _aimToggle;
+            // Touch combat helpers: Aim (red crosshair) is a tap toggle; Shoot (revolver) & Reload only act while aiming
+            bool touchAim = _aimToggle;
             bool touchShoot = IsTouchActionHeld(20);
             bool touchReload = IsTouchActionHeld(22);
-            if (touchShoot)
-            {
-                _shootHoldTime += Time.unscaledDeltaTime;
-            }
-            else
-            {
-                _shootHoldTime = 0f;
-            }
-            if (touchReload)
-            {
-                _reloadHoldTime += Time.unscaledDeltaTime;
-            }
-            else
-            {
-                _reloadHoldTime = 0f;
-            }
-            bool touchRaiseAuto = touchAim || touchShoot || touchReload;
-            bool touchFireNow = touchShoot && (touchAim || _shootHoldTime >= 0.06f);
-            bool touchReloadNow = touchReload && (touchAim || _reloadHoldTime >= 0.06f);
+            // Disparo y recarga solo actúan apuntando; nunca levantan el arma por su cuenta
+            bool touchFireNow = touchShoot && touchAim;
+            bool touchReloadNow = touchReload && touchAim;
 
             // Physical gamepad combat helpers matching UIButtonIcon.cs 100%:
             bool classicCombat = AndroidPortBootstrap.GetCombatControlsClassic();
@@ -834,6 +814,10 @@ namespace PaisCoronario.AndroidPort
             bool upBtn = isNintendoLayout ? bX : bY;
             bool leftBtn = isNintendoLayout ? bY : bX;
 
+            // El táctil envía también el botón que enviaría el mando según el esquema de combate
+            bool touchConfirm = classicCombat && (swappedSR ? touchReloadNow : touchFireNow);
+            bool touchCancel = classicCombat && (swappedSR ? touchFireNow : touchReloadNow);
+
             _frameAxes[0] = lx;
             _frameAxes[1] = ly;
             _frameAxes[2] = rx;
@@ -842,19 +826,19 @@ namespace PaisCoronario.AndroidPort
             _frameAxes[5] = dy;
 
             _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                          // Up Button (Walk back / Crowbar)
-            _frameButtons[1] = bB || IsTouchActionHeld(2);                                             // Down Button (Cancel / Hold to Run / Quick Turn)
+            _frameButtons[1] = bB || IsTouchActionHeld(2) || touchCancel;                                             // Down Button (Cancel / Hold to Run / Quick Turn)
             _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                        // Left Button (Flashlight / Grenade)
-            _frameButtons[3] = bA || IsTouchActionHeld(4);                                             // Right Button (Confirm / Interact / Use)
+            _frameButtons[3] = bA || IsTouchActionHeld(4) || touchConfirm;                                             // Right Button (Confirm / Interact / Use)
             _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || IsTouchActionHeld(5);        // Start Button (Pause)
             _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);      // Middle Button (Map)
             _frameButtons[6] = (bR1 && !padRaise) || IsTouchActionHeld(7);                             // R Button (Map / Exit Inventory)
             _frameButtons[7] = bL1 || IsTouchActionHeld(8);                                            // L Button (Inventory / Switch Weapon)
             _frameButtons[8] = (bR2 && !padRaise) || IsTouchActionHeld(9);                             // R2 Button (Run shoulder)
-            _frameButtons[9] = bL2 || IsTouchActionHeld(10);                                           // L2 Button
+            _frameButtons[9] = bL2 || IsTouchActionHeld(10) || (touchAim && !classicCombat);                                           // L2 Button
             _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                     // L3
             _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                     // R3
             _frameButtons[12] = (padRaise && padShoot) || touchFireNow;                                // Combat Shoot
-            _frameButtons[13] = padRaise || touchRaiseAuto;                                            // Combat Raise
+            _frameButtons[13] = padRaise || touchAim;                                            // Combat Raise
             _frameButtons[14] = (padRaise && padReload) || touchReloadNow;                             // Combat Reload
         }
 
@@ -1142,20 +1126,9 @@ namespace PaisCoronario.AndroidPort
                 _buttons[i].WasHeld = _buttons[i].Held;
             }
 
-            // Smart Aim hold + tap-toggle on button index 2 (ActionId 21)
+            // Apuntar: cada pulsación alterna el estado; no hace falta mantener el dedo
             bool aimDown = (_buttons.Length > 2 && _buttons[2].Held);
-            if (aimDown && !_aimWasDown)
-            {
-                _aimPressStart = Time.unscaledTime;
-            }
-            else if (!aimDown && _aimWasDown)
-            {
-                float heldSec = Time.unscaledTime - _aimPressStart;
-                if (heldSec < 0.32f)
-                {
-                    _aimToggle = !_aimToggle;
-                }
-            }
+            if (aimDown && !_aimWasDown) _aimToggle = !_aimToggle;
             _aimWasDown = aimDown;
 
             if (openQuickMenu)
