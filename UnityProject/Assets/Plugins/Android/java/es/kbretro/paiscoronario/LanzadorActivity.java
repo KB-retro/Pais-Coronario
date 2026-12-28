@@ -5,7 +5,12 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -39,6 +44,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
+import java.util.Random;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -48,24 +55,203 @@ public final class LanzadorActivity extends Activity {
     private static final int REQ_ZIP = 1001;
     private static final int REQ_DIR = 1002;
     private static final String[] ICONOS = {
-        "icono_jugar", "icono_opciones", "icono_graficos",
-        "icono_backup", "icono_salir"
+        "icono_jugar", "icono_continuar", "icono_opciones",
+        "icono_graficos", "icono_backup", "icono_salir"
     };
     private static final String[] NOMBRES = {
-        "Jugar", "Opciones", "Calidad gráfica",
-        "Backup de partidas", "Salir"
+        "Jugar", "Inicio rápido", "Opciones",
+        "Calidad gráfica", "Backup de partidas", "Salir"
     };
 
     private TextView estado;
     private final ImageButton[] botones = new ImageButton[ICONOS.length];
-    private final View[] halos = new View[ICONOS.length];
+    private final Estilo.MarcoIconoLanzadorDrawable[] marcos = new Estilo.MarcoIconoLanzadorDrawable[ICONOS.length];
     private FrameLayout raiz, overlaySalir;
     private android.widget.Button btnSalirNo, btnSalirSi;
     private ImageView fondo;
+    private FondoVivoView fondoVivo;
     private boolean esCuadrado;
     private boolean jugarTrasImportar;
+    private boolean inicioRapidoTrasImportar;
     private volatile boolean importando;
+    private static boolean haIniciado;
     private static int ultimo;
+
+    /** Efectos atmosféricos sutiles sobre el fondo real del lanzador:
+     *  parpadeo cálido en las lámparas/linterna reales y algún cuervo lejano ocasional. */
+    private static final class FondoVivoView extends View {
+        private final boolean esCuadrado;
+        private final float srcW = 2000f;
+        private final float srcH;
+        // { normX, normY, radiusNorm, phase, maxAlpha, esLinterna }
+        private final float[][] luces;
+        private final Paint luzPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cuervoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path cuervoPath = new Path();
+        private final Random rng = new Random();
+        private boolean activo;
+        private long inicioMs;
+        private long ultimoFrameMs;
+
+        // Cuervo lejano ocasional (hasta 2 en pareja)
+        private boolean cuervoActivo;
+        private int numCuervos = 1;
+        private float crowStartSec;
+        private float crowDurSec;
+        private float crowYNorm;
+        private boolean crowLeftToRight;
+        private float crowScaleDp;
+        private float nextCrowSec;
+
+        FondoVivoView(android.content.Context c, boolean esCuadrado) {
+            super(c);
+            this.esCuadrado = esCuadrado;
+            this.srcH = esCuadrado ? 1500f : 1125f;
+            if (esCuadrado) {
+                this.luces = new float[][] {
+                    { 0.123f, 0.610f, 0.068f, 0.0f, 52f, 0f },
+                    { 0.237f, 0.620f, 0.064f, 1.9f, 50f, 0f },
+                    { 0.395f, 0.588f, 0.048f, 3.7f, 44f, 0f },
+                    { 0.600f, 0.620f, 0.055f, 0.8f, 26f, 1f }
+                };
+            } else {
+                this.luces = new float[][] {
+                    { 0.114f, 0.539f, 0.068f, 0.0f, 52f, 0f },
+                    { 0.243f, 0.541f, 0.064f, 1.9f, 50f, 0f },
+                    { 0.390f, 0.493f, 0.048f, 3.7f, 44f, 0f },
+                    { 0.590f, 0.541f, 0.055f, 0.8f, 26f, 1f }
+                };
+            }
+            cuervoPaint.setStyle(Paint.Style.FILL);
+            setClickable(false);
+            setFocusable(false);
+            inicioMs = SystemClock.uptimeMillis();
+            nextCrowSec = 4.5f + rng.nextFloat() * 5.0f;
+        }
+
+        void iniciar() {
+            if (!activo) {
+                activo = true;
+                ultimoFrameMs = 0L;
+                postInvalidateOnAnimation();
+            }
+        }
+
+        void detener() {
+            activo = false;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int vw = getWidth();
+            int vh = getHeight();
+            if (vw <= 0 || vh <= 0) return;
+
+            long now = SystemClock.uptimeMillis();
+            float t = (now - inicioMs) * 0.001f;
+
+            // Mapeo exacto CENTER_CROP de ImageView
+            float scale = Math.max(vw / srcW, vh / srcH);
+            float drawW = srcW * scale;
+            float drawH = srcH * scale;
+            float offX = (vw - drawW) * 0.5f;
+            float offY = (vh - drawH) * 0.5f;
+
+            // 1) Parpadeo suave en lámparas de fuego y respiración sutil en linterna
+            for (int i = 0; i < luces.length; i++) {
+                float[] l = luces[i];
+                float cx = offX + l[0] * drawW;
+                float cy = offY + l[1] * drawH;
+                float r = Math.max(12f, l[2] * drawW);
+                float ph = l[3];
+                float maxA = l[4];
+                boolean esLinterna = l[5] > 0.5f;
+                float mod;
+                if (esLinterna) {
+                    mod = 0.65f + 0.35f * (float) Math.sin(t * 1.4f + ph);
+                } else {
+                    mod = 0.55f
+                            + 0.25f * (float) Math.sin(t * 5.3f + ph)
+                            + 0.14f * (float) Math.sin(t * 11.7f + ph * 2.0f)
+                            + 0.06f * (float) Math.sin(t * 23.1f + ph * 0.7f);
+                }
+                int a = Math.max(0, Math.min(255, Math.round(maxA * mod)));
+                if (a <= 2) continue;
+                int coreColor = esLinterna ? Color.argb(a, 255, 244, 210) : Color.argb(a, 255, 186, 78);
+                int midColor = esLinterna ? Color.argb(a / 3, 255, 232, 180) : Color.argb(a / 2, 236, 118, 34);
+                luzPaint.setShader(new RadialGradient(
+                        cx, cy, r,
+                        new int[] { coreColor, midColor, Color.argb(0, 220, 90, 20) },
+                        new float[] { 0f, 0.45f, 1f },
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, r, luzPaint);
+            }
+
+            // 2) Silueta ocasional de cuervo lejano cruzando el cielo nocturno
+            if (!cuervoActivo && t >= nextCrowSec) {
+                cuervoActivo = true;
+                crowStartSec = t;
+                crowDurSec = 6.0f + rng.nextFloat() * 3.0f;
+                crowYNorm = 0.14f + rng.nextFloat() * 0.20f;
+                crowLeftToRight = rng.nextBoolean();
+                crowScaleDp = 16f + rng.nextFloat() * 8f;
+                numCuervos = (rng.nextInt(4) == 0) ? 2 : 1;
+            }
+            if (cuervoActivo) {
+                float p = (t - crowStartSec) / crowDurSec;
+                if (p >= 1f) {
+                    cuervoActivo = false;
+                    nextCrowSec = t + 9.0f + rng.nextFloat() * 6.0f;
+                } else {
+                    float edgeFade = Math.min(1f, Math.min(p / 0.14f, (1f - p) / 0.14f));
+                    int alpha = Math.round(165f * edgeFade);
+                    cuervoPaint.setColor(Color.argb(alpha, 10, 12, 16));
+                    float dir = crowLeftToRight ? 1f : -1f;
+                    for (int ci = 0; ci < numCuervos; ci++) {
+                        float delay = ci * 0.11f;
+                        float cp = p - delay;
+                        if (cp < 0f || cp > 1f) continue;
+                        float x = crowLeftToRight
+                                ? (-0.06f + cp * 1.12f) * vw
+                                : (1.06f - cp * 1.12f) * vw;
+                        float bob = (float) Math.sin(t * 2.2f + ci * 1.7f) * Estilo.dp(getContext(), 6);
+                        float y = (crowYNorm + ci * 0.045f) * vh + bob;
+                        float span = Estilo.dp(getContext(), crowScaleDp * (ci == 0 ? 1f : 0.78f));
+                        // Aleteo suave con pequeñas pausas de planeo
+                        float phase = (t * 7.5f + ci * 2.3f);
+                        float flap = (Math.sin(phase * 0.28f) > -0.35f) ? (float) Math.sin(phase) : 0.15f;
+                        dibujarCuervo(canvas, x, y, span, dir, flap);
+                    }
+                }
+            }
+
+            if (activo) {
+                if (now - ultimoFrameMs >= 30L) {
+                    ultimoFrameMs = now;
+                    postInvalidateOnAnimation();
+                } else {
+                    postInvalidateDelayed(33L);
+                }
+            }
+        }
+
+        private void dibujarCuervo(Canvas canvas, float cx, float cy, float span, float dir, float flap) {
+            float half = span * 0.5f;
+            float wingY = -flap * span * 0.30f;
+            float bodyH = span * 0.13f;
+            cuervoPath.reset();
+            // Cuerpo central y dos alas estilizadas con curvas suaves
+            cuervoPath.moveTo(cx - dir * half * 0.22f, cy + bodyH * 0.2f);
+            cuervoPath.quadTo(cx - half * 0.55f, cy + wingY - bodyH * 0.9f, cx - half, cy + wingY * 1.15f);
+            cuervoPath.quadTo(cx - half * 0.52f, cy + wingY * 0.35f + bodyH * 0.25f, cx, cy + bodyH * 0.65f);
+            cuervoPath.quadTo(cx + half * 0.52f, cy + wingY * 0.35f + bodyH * 0.25f, cx + half, cy + wingY * 1.15f);
+            cuervoPath.quadTo(cx + half * 0.55f, cy + wingY - bodyH * 0.9f, cx + dir * half * 0.22f, cy + bodyH * 0.2f);
+            cuervoPath.quadTo(cx, cy - bodyH * 0.55f, cx - dir * half * 0.22f, cy + bodyH * 0.2f);
+            cuervoPath.close();
+            canvas.drawPath(cuervoPath, cuervoPaint);
+        }
+    }
 
     private static final class ConteoInputStream extends FilterInputStream {
         long leidos;
@@ -91,6 +277,11 @@ public final class LanzadorActivity extends Activity {
         }
         Ajustes.sincronizarArchivo(this);
 
+        if (!haIniciado) {
+            haIniciado = true;
+            ultimo = (leerUltimoGuardadoEtiqueta() != null) ? 1 : 0;
+        }
+
         raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
         raiz.setClipChildren(false);
@@ -99,16 +290,18 @@ public final class LanzadorActivity extends Activity {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int ancho = Math.max(dm.widthPixels, dm.heightPixels);
         int alto = Math.min(dm.widthPixels, dm.heightPixels);
-        float proporcion = (float) ancho / Math.max(1, alto);
-        esCuadrado = proporcion < 1.5f;
+        esCuadrado = Estilo.esPantallaCuadrada(this);
 
         fondo = new ImageView(this);
         fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        int bgId = recurso(esCuadrado ? "fondo_cuadrado" : "fondo_panoramico");
+        int bgId = Estilo.fondoPantalla(this);
         if (bgId != 0) fondo.setImageResource(bgId);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
-        // Degradado inferior idéntico a Ferrari-Chic para resaltar iconos y etiqueta.
+        fondoVivo = new FondoVivoView(this, esCuadrado);
+        raiz.addView(fondoVivo, new FrameLayout.LayoutParams(-1, -1));
+
+        // Degradado inferior para resaltar iconos y etiqueta.
         View sombra = new View(this);
         sombra.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
@@ -120,59 +313,53 @@ public final class LanzadorActivity extends Activity {
         fila.setGravity(Gravity.CENTER);
         fila.setClipChildren(false);
         fila.setClipToPadding(false);
-        fila.setPadding(0, Estilo.dp(this, 14), 0, Estilo.dp(this, 10));
+        fila.setPadding(0, Estilo.dp(this, 14), 0, Estilo.dp(this, 8));
 
-        int lado = Math.min(Estilo.dp(this, 74), Math.round(alto * 0.17f));
+        int lado = Math.min(Estilo.dp(this, 68), Math.round(alto * 0.165f));
         lado = Math.min(lado, Math.round(ancho * 0.90f / ICONOS.length) - Estilo.dp(this, 18));
-        lado = Math.max(lado, Estilo.dp(this, 44));
-        int haloLado = Math.round(lado * 1.48f);
+        lado = Math.max(lado, Estilo.dp(this, 40));
+        int slotLado = lado + Estilo.dp(this, 12);
+        int iconPad = Estilo.dp(this, 7);
 
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
-            FrameLayout slot = new FrameLayout(this);
+            final FrameLayout slot = new FrameLayout(this);
             slot.setClipChildren(false);
             slot.setClipToPadding(false);
-
-            final View halo = new View(this);
-            halo.setBackground(new Estilo.HaloIconoDrawable(this));
-            halo.setAlpha(0f);
-            halo.setScaleX(0.85f);
-            halo.setScaleY(0.85f);
-            halo.setFocusable(false);
-            halo.setClickable(false);
-            slot.addView(halo, new FrameLayout.LayoutParams(haloLado, haloLado, Gravity.CENTER));
-            halos[i] = halo;
+            final Estilo.MarcoIconoLanzadorDrawable marco = new Estilo.MarcoIconoLanzadorDrawable(this);
+            slot.setBackground(marco);
+            marcos[i] = marco;
 
             ImageButton boton = new ImageButton(this);
             int iconId = recurso(ICONOS[i]);
             if (iconId != 0) boton.setImageResource(iconId);
             boton.setScaleType(ImageView.ScaleType.FIT_CENTER);
             boton.setBackground(null);
-            boton.setPadding(0, 0, 0, 0);
+            boton.setPadding(iconPad, iconPad, iconPad, iconPad);
             boton.setContentDescription(NOMBRES[i]);
             boton.setFocusable(true);
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 boton.setDefaultFocusHighlightEnabled(false);
             }
-            boton.setAlpha(0.76f);
+            boton.setAlpha(0.74f);
             boton.setOnFocusChangeListener((v, tiene) -> {
-                v.animate().scaleX(tiene ? 1.09f : 1f).scaleY(tiene ? 1.09f : 1f).setDuration(130).start();
-                v.setAlpha(tiene ? 1f : 0.76f);
-                halo.animate()
-                        .alpha(tiene ? 1f : 0f)
-                        .scaleX(tiene ? 1f : 0.82f)
-                        .scaleY(tiene ? 1f : 0.82f)
-                        .setDuration(150)
+                marco.setSeleccionado(tiene);
+                slot.animate()
+                        .translationY(tiene ? -Estilo.dp(this, 4) : 0f)
+                        .scaleX(tiene ? 1.07f : 1f)
+                        .scaleY(tiene ? 1.07f : 1f)
+                        .setDuration(130)
                         .start();
+                v.setAlpha(tiene ? 1f : 0.74f);
                 if (tiene) {
                     ultimo = n;
-                    if (estado != null) estado.setText(NOMBRES[n]);
+                    actualizarEtiquetaEstado(n);
                 }
             });
             boton.setOnClickListener(v -> pulsar(n));
-            slot.addView(boton, new FrameLayout.LayoutParams(lado, lado, Gravity.CENTER));
+            slot.addView(boton, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(lado + Estilo.dp(this, 10), lado + Estilo.dp(this, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotLado, slotLado);
             lp.setMargins(Estilo.dp(this, 5), 0, Estilo.dp(this, 5), 0);
             fila.addView(slot, lp);
             botones[i] = boton;
@@ -184,10 +371,11 @@ public final class LanzadorActivity extends Activity {
         abajo.setClipChildren(false);
         abajo.setClipToPadding(false);
 
-        if (ultimo >= NOMBRES.length) ultimo = 0;
+        if (ultimo < 0 || ultimo >= NOMBRES.length) ultimo = 0;
         estado = Estilo.texto(this, NOMBRES[ultimo], 18, Estilo.TEXTO, true);
         estado.setShadowLayer(8, 0, 0, Estilo.CARMESI);
         estado.setGravity(Gravity.CENTER);
+        actualizarEtiquetaEstado(ultimo);
 
         abajo.addView(fila);
         abajo.addView(estado, new LinearLayout.LayoutParams(-2, -2));
@@ -207,6 +395,49 @@ public final class LanzadorActivity extends Activity {
         }
     }
 
+    private void actualizarEtiquetaEstado(int idx) {
+        if (estado == null) return;
+        if (idx == 1) {
+            String ult = leerUltimoGuardadoEtiqueta();
+            estado.setText(ult != null ? ("Inicio rápido · " + ult) : "Inicio rápido (sin partidas)");
+        } else if (idx >= 0 && idx < NOMBRES.length) {
+            estado.setText(NOMBRES[idx]);
+        }
+    }
+
+    /** Devuelve la etiqueta del último punto guardado o null si no existe ninguna partida. */
+    private String leerUltimoGuardadoEtiqueta() {
+        File savesDir = Ajustes.carpetaSaves(this);
+        File metaFile = new File(savesDir, "slots_meta.properties");
+        if (metaFile.isFile()) {
+            Properties props = new Properties();
+            try (FileInputStream in = new FileInputStream(metaFile)) {
+                props.load(in);
+                String latestName = props.getProperty("latest.name", "").trim();
+                String latestSlot = props.getProperty("latest.slot", "").trim();
+                if (!latestSlot.isEmpty()) {
+                    File sav = new File(savesDir, "save" + latestSlot + ".sav");
+                    if (sav.isFile() && sav.length() > 0) {
+                        return latestName.isEmpty() ? "Último guardado" : latestName;
+                    }
+                }
+            } catch (IOException ignored) {}
+        }
+        // Fallback comprobando save1.sav..save4.sav
+        long latestMod = 0L;
+        int bestSlot = -1;
+        for (int s = 1; s <= 4; s++) {
+            File f = new File(savesDir, "save" + s + ".sav");
+            if (f.isFile() && f.length() > 0 && f.lastModified() >= latestMod) {
+                latestMod = f.lastModified();
+                bestSlot = s;
+            }
+        }
+        if (bestSlot == 4) return "Guardado rápido";
+        if (bestSlot > 0) return "Ranura " + bestSlot;
+        return null;
+    }
+
     private int recurso(String nombre) {
         return getResources().getIdentifier(nombre, "drawable", getPackageName());
     }
@@ -215,15 +446,18 @@ public final class LanzadorActivity extends Activity {
         ultimo = n;
         switch (n) {
             case 0:
-                jugar();
+                jugar(false);
                 break;
             case 1:
-                startActivity(new Intent(this, OpcionesActivity.class));
+                jugar(true);
                 break;
             case 2:
-                startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1));
+                startActivity(new Intent(this, OpcionesActivity.class));
                 break;
             case 3:
+                startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1));
+                break;
+            case 4:
                 startActivity(new Intent(this, BackupActivity.class));
                 break;
             default:
@@ -326,6 +560,11 @@ public final class LanzadorActivity extends Activity {
     }
 
     private void jugar() {
+        jugar(false);
+    }
+
+    private void jugar(boolean inicioRapido) {
+        inicioRapidoTrasImportar = inicioRapido;
         if (!Ajustes.datosImportados(this)) {
             mostrarDialogoImportar(true, false);
             return;
@@ -338,6 +577,9 @@ public final class LanzadorActivity extends Activity {
             }
             mostrarDialogoImportar(true, true);
             return;
+        }
+        if (inicioRapido && leerUltimoGuardadoEtiqueta() == null) {
+            Toast.makeText(this, "No hay partida guardada todavía — abriendo menú principal", Toast.LENGTH_SHORT).show();
         }
         MusicaLanzador.parar();
         Ajustes.sincronizarArchivo(this);
@@ -355,6 +597,8 @@ public final class LanzadorActivity extends Activity {
     private void lanzarUnity() {
         try {
             Intent i = new Intent(this, JuegoActivity.class);
+            i.putExtra("inicio_rapido", inicioRapidoTrasImportar);
+            inicioRapidoTrasImportar = false;
             startActivity(i);
         } catch (Throwable t) {
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -1028,10 +1272,12 @@ public final class LanzadorActivity extends Activity {
     protected void onStart() {
         super.onStart();
         MusicaLanzador.entrar(this);
+        if (fondoVivo != null) fondoVivo.iniciar();
     }
 
     @Override
     protected void onStop() {
+        if (fondoVivo != null) fondoVivo.detener();
         MusicaLanzador.salir();
         super.onStop();
     }
@@ -1040,9 +1286,10 @@ public final class LanzadorActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (fondo != null) {
-            int bgId = recurso(esCuadrado ? "fondo_cuadrado" : "fondo_panoramico");
+            int bgId = Estilo.fondoPantalla(this);
             if (bgId != 0) fondo.setImageResource(bgId);
         }
+        actualizarEtiquetaEstado(ultimo);
         Estilo.pantallaCompleta(this);
         if (botones[ultimo] != null) botones[ultimo].requestFocus();
     }

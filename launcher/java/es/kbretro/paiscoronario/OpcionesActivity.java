@@ -52,7 +52,7 @@ public final class OpcionesActivity extends Activity {
 
         fondo = new ImageView(this);
         fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        int bgId = getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName());
+        int bgId = Estilo.fondoPantalla(this);
         if (bgId != 0) fondo.setImageResource(bgId);
         fondo.setAlpha(0.35f);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
@@ -60,7 +60,9 @@ public final class OpcionesActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Estilo.panel(this));
-        panel.setPadding(Estilo.dp(this, 26), Estilo.dp(this, 22), Estilo.dp(this, 26), Estilo.dp(this, 20));
+        boolean esCuad = Estilo.esPantallaCuadrada(this);
+        panel.setPadding(Estilo.dp(this, esCuad ? 20 : 24), Estilo.dp(this, esCuad ? 18 : 20),
+                Estilo.dp(this, esCuad ? 20 : 24), Estilo.dp(this, esCuad ? 16 : 18));
 
         pestanas = new LinearLayout(this);
         pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -74,12 +76,12 @@ public final class OpcionesActivity extends Activity {
         filas.setOrientation(LinearLayout.VERTICAL);
         filas.setClipChildren(false);
         filas.setClipToPadding(false);
-        int fp = Estilo.dp(this, 10);
-        filas.setPadding(fp, Estilo.dp(this, 8), fp, Estilo.dp(this, 10));
+        int fp = Estilo.dp(this, 8);
+        filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 8));
         desplazar.addView(filas);
 
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
-        lpd.topMargin = Estilo.dp(this, 8);
+        lpd.topMargin = Estilo.dp(this, 6);
         lpd.bottomMargin = Estilo.dp(this, 6);
         panel.addView(desplazar, lpd);
 
@@ -95,10 +97,8 @@ public final class OpcionesActivity extends Activity {
         ayuda.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 7), Estilo.dp(this, 18), Estilo.dp(this, 7));
         panel.addView(ayuda, new LinearLayout.LayoutParams(-1, -2));
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
-        int mx = Estilo.dp(this, 26);
-        int my = Estilo.dp(this, 16);
-        lp.setMargins(mx, my, mx, my);
+        int[] sz = Estilo.tamanoPanel(this, false);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(sz[0], sz[1], Gravity.CENTER);
         raiz.addView(panel, lp);
 
         setContentView(raiz);
@@ -144,17 +144,18 @@ public final class OpcionesActivity extends Activity {
             desplazar.scrollTo(0, 0);
         }
 
+        boolean esCuad = Estilo.esPantallaCuadrada(this);
         pestanas.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            TextView t = Estilo.texto(this, SECCIONES[i], esCuad ? 12.5f : 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
             t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
-            t.setPadding(Estilo.dp(this, 16), Estilo.dp(this, 8), Estilo.dp(this, 16), Estilo.dp(this, 8));
+            t.setPadding(Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8), Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8));
             t.setBackground(Estilo.pestana(this, i == seccion));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
             tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
             t.setOnClickListener(v -> { seccion = n; mostrar(); });
-            Estilo.focoForma(t, Estilo.FORMA_PESTANA, null);
+            Estilo.foco(t, 8, null);
             pestanas.addView(t, tp);
         }
 
@@ -165,14 +166,14 @@ public final class OpcionesActivity extends Activity {
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
                 int nLogros = Logros.desbloqueados(c).size();
                 Button btnLogros = Estilo.boton(this, "🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false);
-                Estilo.focoForma(btnLogros, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnLogros));
+                Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
                 lpl.topMargin = Estilo.dp(this, 6);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
                 Button btnImportar = Estilo.boton(this, "📁  Importar datos de PC (.zip / carpeta)", false);
-                Estilo.focoForma(btnImportar, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnImportar));
+                Estilo.foco(btnImportar, 8, () -> desplazar.centrarSuave(btnImportar));
                 btnImportar.setOnClickListener(v -> {
                     startActivity(new android.content.Intent(this, LanzadorActivity.class)
                             .putExtra("importar_datos", true));
@@ -215,6 +216,13 @@ public final class OpcionesActivity extends Activity {
                 fila("Controles táctiles",
                         new String[] { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" },
                         new PrefValor(c, PrefValor.TOUCH));
+                Button btnEditarTactil = Estilo.boton(this, "✋  Editar posición de controles táctiles", false);
+                Estilo.foco(btnEditarTactil, 8, () -> desplazar.centrarSuave(btnEditarTactil));
+                btnEditarTactil.setOnClickListener(v -> startActivity(new android.content.Intent(this, EditarTactilActivity.class)));
+                LinearLayout.LayoutParams lpe = new LinearLayout.LayoutParams(-1, -2);
+                lpe.topMargin = Estilo.dp(this, 2);
+                lpe.bottomMargin = Estilo.dp(this, 6);
+                filas.addView(btnEditarTactil, lpe);
                 fila("Disposición de botones",
                         new String[] { "Auto (dispositivo)", "Xbox (A/B/X/Y)", "Nintendo (A/B/X/Y)", "PlayStation (×/○/□/△)" },
                         new PrefValor(c, PrefValor.PAD_LAYOUT));
@@ -222,7 +230,7 @@ public final class OpcionesActivity extends Activity {
                         new String[] { "No", "Sí (mandos y consola)" },
                         new PrefValor(c, PrefValor.VIBRATE));
                 Button btnVib = Estilo.boton(this, "📳  Probar vibración", false);
-                Estilo.focoForma(btnVib, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(btnVib));
+                Estilo.foco(btnVib, 8, () -> desplazar.centrarSuave(btnVib));
                 btnVib.setOnClickListener(v -> {
                     JuegoActivity.probarVibracion(c);
                     mostrarAviso("Pulso enviado · " + JuegoActivity.diagnosticarVibracion(c));
@@ -484,7 +492,7 @@ public final class OpcionesActivity extends Activity {
         pintar.run();
         f.setTag(new Object[] { textos, valor, pintar });
         f.setOnClickListener(view -> cambiar(view, 1));
-        Estilo.focoForma(f, Estilo.FORMA_FILA, () -> desplazar.centrarSuave(f));
+        Estilo.foco(f, 6, () -> desplazar.centrarSuave(f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Estilo.dp(this, 6);
         filas.addView(f, lp);
@@ -509,7 +517,7 @@ public final class OpcionesActivity extends Activity {
 
     private void restablecer() {
         Button b = Estilo.boton(this, "Restablecer esta sección", false);
-        Estilo.focoForma(b, Estilo.FORMA_PESTANA, () -> desplazar.centrarSuave(b));
+        Estilo.foco(b, 8, () -> desplazar.centrarSuave(b));
         b.setOnClickListener(v -> {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {
@@ -529,6 +537,9 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case 2:
                     e.remove(Ajustes.K_TOUCH_MODE)
+                     .remove(Ajustes.K_TOUCH_LAYOUT_169)
+                     .remove(Ajustes.K_TOUCH_LAYOUT_43)
+                     .remove(Ajustes.K_TOUCH_SCALE)
                      .remove(Ajustes.K_PAD_LAYOUT)
                      .remove(Ajustes.K_VIBRATE);
                     break;

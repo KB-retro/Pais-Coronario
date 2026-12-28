@@ -58,6 +58,7 @@ public static class BuildAndroid
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetMobileMTRendering(BuildTargetGroup.Android, true);
         PlayerSettings.colorSpace = ColorSpace.Gamma;
+        PlayerSettings.use32BitDisplayBuffer = true;
 
         bool generic = Environment.GetEnvironmentVariable("PAIS_CORONARIO_GENERIC") == "1"
             || Environment.GetCommandLineArgs().Contains("-generic");

@@ -17,15 +17,14 @@ public final class LogrosActivity extends Activity {
 
         ImageView fondo = new ImageView(this);
         fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        int bgId = getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName());
+        int bgId = Estilo.fondoPantalla(this);
         if (bgId != 0) fondo.setImageResource(bgId);
         fondo.setAlpha(0.35f);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout panel = Logros.construirPanel(this, false);
-        FrameLayout.LayoutParams lpRaiz = new FrameLayout.LayoutParams(-1, -1);
-        int m = Estilo.dp(this, 22);
-        lpRaiz.setMargins(m * 2, m, m * 2, m);
+        int[] sz = Estilo.tamanoPanel(this, false);
+        FrameLayout.LayoutParams lpRaiz = new FrameLayout.LayoutParams(sz[0], sz[1], android.view.Gravity.CENTER);
         raiz.addView(panel, lpRaiz);
 
         setContentView(raiz);

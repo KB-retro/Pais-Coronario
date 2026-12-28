@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -55,6 +56,8 @@ namespace PaisCoronario.AndroidPort
             ApplyResponsiveAspect();
             RebindUnsupportedShaders();
             EnforceControllerMode();
+            CacheGameplayFilterFromAssets();
+            CheckPendingSidecarRestore(scene);
             _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
             _nextControlModeCheck = Time.realtimeSinceStartup + 0.25f;
         }
@@ -569,6 +572,410 @@ namespace PaisCoronario.AndroidPort
                 _letterboxClearCam.allowMSAA = false;
             }
             _letterboxClearCam.enabled = true;
+        }
+
+        // ------------------------------------------------------------------
+        // Quick Resume & Quick Menu Save/Load (zero compile-time dependency on Assembly-CSharp)
+        // ------------------------------------------------------------------
+        private static int _pendingRestoreSlot = -1;
+        private static string _pendingRestoreScene = "";
+        private static object _cachedFilterAsset;
+
+        private static Type FindRuntimeType(string fullName)
+        {
+            foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type t = asm.GetType(fullName);
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        private static void ShowInGameNotice(string msg)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (_juegoActivityCls == null)
+                {
+                    _juegoActivityCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+                }
+                _juegoActivityCls.CallStatic("mostrarAvisoEnJuego", msg);
+            }
+            catch (Exception) { }
+#endif
+        }
+
+        public static bool ConsumeQuickResume()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (_juegoActivityCls == null)
+                {
+                    _juegoActivityCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+                }
+                bool wanted = _juegoActivityCls.CallStatic<bool>("consumirInicioRapido");
+                if (!wanted) return false;
+                string savesDir = Path.Combine(Application.persistentDataPath, "Saves");
+                for (int s = 1; s <= 4; s++)
+                {
+                    string p = Path.Combine(savesDir, "save" + s + ".sav");
+                    if (File.Exists(p) && new FileInfo(p).Length > 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (Exception) { }
+#endif
+            return false;
+        }
+
+        private static void CacheGameplayFilterFromAssets()
+        {
+            try
+            {
+                Type saveType = FindRuntimeType("com.sfbgames.playmaker.CrowCountrySave");
+                FieldInfo cachedField = saveType?.GetField("cachedGameplayFilter", BindingFlags.Public | BindingFlags.Static);
+                if (cachedField != null && cachedField.GetValue(null) != null)
+                {
+                    _cachedFilterAsset = cachedField.GetValue(null);
+                    return;
+                }
+                if (_cachedFilterAsset == null)
+                {
+                    Type filterType = FindRuntimeType("com.sfbgames.playmaker.PMGlobalVarFilter");
+                    if (filterType != null)
+                    {
+                        UnityEngine.Object[] objs = Resources.FindObjectsOfTypeAll(filterType);
+                        for (int i = 0; i < objs.Length; i++)
+                        {
+                            if (objs[i] != null && objs[i].name == "SaveFilterProgress")
+                            {
+                                _cachedFilterAsset = objs[i];
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (cachedField != null && _cachedFilterAsset != null)
+                {
+                    cachedField.SetValue(null, _cachedFilterAsset);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static object GetGameplayFilter()
+        {
+            CacheGameplayFilterFromAssets();
+            return _cachedFilterAsset;
+        }
+
+        private static string NiceRoomLabel(string scenePath)
+        {
+            if (string.IsNullOrEmpty(scenePath)) return "Crow Country";
+            string n = scenePath.Replace('\\', '/');
+            int slash = n.LastIndexOf('/');
+            if (slash >= 0) n = n.Substring(slash + 1);
+            if (n.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 6);
+            return string.IsNullOrEmpty(n) ? "Crow Country" : n;
+        }
+
+        private static string GetSlotDisplayLabel(int slot)
+        {
+            return slot == 4 ? "Guardado rápido" : ("Ranura " + slot);
+        }
+
+        private static object GetMaraInstance()
+        {
+            try
+            {
+                Type mlType = FindRuntimeType("Code.com.sfbgames.crowcountry.MaraLoader");
+                FieldInfo fi = mlType?.GetField("_maraInstance", BindingFlags.NonPublic | BindingFlags.Static);
+                if (fi != null)
+                {
+                    object inst = fi.GetValue(null);
+                    if (inst != null) return inst;
+                }
+                Type ccType = FindRuntimeType("Code.com.sfbgames.crowcountry.CharacterAndCamera");
+                if (ccType != null)
+                {
+                    return FindObjectOfType(ccType, true);
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        private static void WriteSidecarPos(int slot, string sceneName)
+        {
+            try
+            {
+                object mara = GetMaraInstance();
+                if (mara == null) return;
+                Type ccType = mara.GetType();
+                var charGo = ccType.GetField("character", BindingFlags.Public | BindingFlags.Instance)?.GetValue(mara) as GameObject;
+                var camGo = ccType.GetField("camera", BindingFlags.Public | BindingFlags.Instance)?.GetValue(mara) as GameObject;
+                if (charGo == null || camGo == null) return;
+                Vector3 cp = charGo.transform.localPosition;
+                float cy = charGo.transform.localRotation.eulerAngles.y;
+                Vector3 kp = camGo.transform.localPosition;
+                float ky = camGo.transform.localRotation.eulerAngles.y;
+                string savesDir = Path.Combine(Application.persistentDataPath, "Saves");
+                if (!Directory.Exists(savesDir)) Directory.CreateDirectory(savesDir);
+                string posPath = Path.Combine(savesDir, "save" + slot + ".pos");
+                string line = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}|{1:F4},{2:F4},{3:F4}|{4:F3}|{5:F4},{6:F4},{7:F4}|{8:F3}",
+                    sceneName ?? "", cp.x, cp.y, cp.z, cy, kp.x, kp.y, kp.z, ky);
+                File.WriteAllText(posPath, line);
+            }
+            catch (Exception) { }
+        }
+
+        public static void RefreshSaveSlotsMeta()
+        {
+            try
+            {
+                Type saveType = FindRuntimeType("com.sfbgames.playmaker.CrowCountrySave");
+                MethodInfo loadSlot = saveType?.GetMethod("LoadFromSlot", BindingFlags.Public | BindingFlags.Static);
+                if (loadSlot == null) return;
+
+                string savesDir = Path.Combine(Application.persistentDataPath, "Saves");
+                if (!Directory.Exists(savesDir)) Directory.CreateDirectory(savesDir);
+
+                long latestTime = long.MinValue;
+                int latestSlot = -1;
+                string latestName = "";
+                var sb = new System.Text.StringBuilder();
+
+                for (int s = 1; s <= 4; s++)
+                {
+                    object slotObj = loadSlot.Invoke(null, new object[] { s, false });
+                    if (slotObj == null) continue;
+                    Type st = slotObj.GetType();
+                    string scene = st.GetField("lastSavePointScene", BindingFlags.Public | BindingFlags.Instance)?.GetValue(slotObj) as string ?? "";
+                    string point = st.GetField("lastSavePointName", BindingFlags.Public | BindingFlags.Instance)?.GetValue(slotObj) as string ?? "";
+                    long ft = 0L;
+                    object ftObj = st.GetField("lastSaveTime", BindingFlags.Public | BindingFlags.Instance)?.GetValue(slotObj);
+                    if (ftObj != null) ft = Convert.ToInt64(ftObj);
+
+                    string room = !string.IsNullOrEmpty(point) && point != "LOUNGE" ? point : NiceRoomLabel(scene);
+                    string dateStr = "";
+                    try
+                    {
+                        if (ft > 0) dateStr = DateTime.FromFileTimeUtc(ft).ToLocalTime().ToString("dd/MM HH:mm", CultureInfo.InvariantCulture);
+                    }
+                    catch (Exception) { }
+                    string cleanRoom = room.Replace('\n', ' ').Replace('\r', ' ');
+                    sb.Append("slot.").Append(s).Append(".room=").Append(cleanRoom).Append('\n');
+                    sb.Append("slot.").Append(s).Append(".date=").Append(dateStr).Append('\n');
+                    sb.Append("slot.").Append(s).Append(".time=").Append(ft).Append('\n');
+                    if (ft >= latestTime)
+                    {
+                        latestTime = ft;
+                        latestSlot = s;
+                        latestName = cleanRoom;
+                    }
+                }
+                if (latestSlot > 0)
+                {
+                    sb.Append("latest.slot=").Append(latestSlot).Append('\n');
+                    sb.Append("latest.name=").Append(latestName).Append('\n');
+                }
+                string dst = Path.Combine(savesDir, "slots_meta.properties");
+                string tmp = dst + ".tmp";
+                File.WriteAllText(tmp, sb.ToString());
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(tmp, dst);
+            }
+            catch (Exception) { }
+        }
+
+        public static void NotifySlotLoadedFromGame(int slotId, string scenePath)
+        {
+            _pendingRestoreSlot = slotId;
+            _pendingRestoreScene = scenePath ?? "";
+        }
+
+        private void CheckPendingSidecarRestore(Scene scene)
+        {
+            if (_pendingRestoreSlot < 1 || _pendingRestoreSlot > 4) return;
+            string activeName = scene.name ?? "";
+            string activePath = scene.path ?? "";
+            if (activeName.Equals("Logos", StringComparison.OrdinalIgnoreCase)
+                || activeName.Equals("Title", StringComparison.OrdinalIgnoreCase)
+                || activeName.Equals("Boot", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            if (!string.IsNullOrEmpty(_pendingRestoreScene))
+            {
+                string wantLeaf = NiceRoomLabel(_pendingRestoreScene);
+                if (!string.IsNullOrEmpty(activeName) && !activeName.Equals(wantLeaf, StringComparison.OrdinalIgnoreCase)
+                    && activePath.IndexOf(wantLeaf, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    return;
+                }
+            }
+            int slot = _pendingRestoreSlot;
+            _pendingRestoreSlot = -1;
+            _pendingRestoreScene = "";
+            StartCoroutine(RestoreSidecarRoutine(slot));
+        }
+
+        private IEnumerator RestoreSidecarRoutine(int slot)
+        {
+            yield return null;
+            yield return null;
+            try
+            {
+                string posPath = Path.Combine(Application.persistentDataPath, "Saves", "save" + slot + ".pos");
+                if (!File.Exists(posPath)) yield break;
+                string raw = File.ReadAllText(posPath).Trim();
+                string[] parts = raw.Split('|');
+                if (parts.Length < 5) yield break;
+                string[] cpStr = parts[1].Split(',');
+                string[] kpStr = parts[3].Split(',');
+                if (cpStr.Length < 3 || kpStr.Length < 3) yield break;
+                Vector3 cp = new Vector3(
+                    float.Parse(cpStr[0], CultureInfo.InvariantCulture),
+                    float.Parse(cpStr[1], CultureInfo.InvariantCulture),
+                    float.Parse(cpStr[2], CultureInfo.InvariantCulture));
+                float cy = float.Parse(parts[2], CultureInfo.InvariantCulture);
+                Vector3 kp = new Vector3(
+                    float.Parse(kpStr[0], CultureInfo.InvariantCulture),
+                    float.Parse(kpStr[1], CultureInfo.InvariantCulture),
+                    float.Parse(kpStr[2], CultureInfo.InvariantCulture));
+                float ky = float.Parse(parts[4], CultureInfo.InvariantCulture);
+
+                object mara = GetMaraInstance();
+                if (mara == null) yield break;
+                Type ccType = mara.GetType();
+                var charGo = ccType.GetField("character", BindingFlags.Public | BindingFlags.Instance)?.GetValue(mara) as GameObject;
+                var camGo = ccType.GetField("camera", BindingFlags.Public | BindingFlags.Instance)?.GetValue(mara) as GameObject;
+                var rotGo = ccType.GetField("cameraRotateMe", BindingFlags.Public | BindingFlags.Instance)?.GetValue(mara) as GameObject;
+                if (charGo != null)
+                {
+                    charGo.transform.localPosition = cp;
+                    charGo.transform.localRotation = Quaternion.Euler(0f, cy, 0f);
+                }
+                if (camGo != null)
+                {
+                    camGo.transform.localPosition = kp;
+                    camGo.transform.localRotation = Quaternion.Euler(0f, ky, 0f);
+                }
+                if (rotGo != null)
+                {
+                    rotGo.transform.localRotation = Quaternion.identity;
+                }
+            }
+            catch (Exception) { }
+        }
+
+        public void QuickSaveSlot(string slotStr)
+        {
+            if (!int.TryParse(slotStr, out int slot) || slot < 1 || slot > 4) slot = 4;
+            Scene sc = SceneManager.GetActiveScene();
+            string sName = sc.name ?? "";
+            if (sName.Equals("Logos", StringComparison.OrdinalIgnoreCase)
+                || sName.Equals("Title", StringComparison.OrdinalIgnoreCase)
+                || sName.Equals("Boot", StringComparison.OrdinalIgnoreCase)
+                || sName.Equals("Ending", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowInGameNotice("⚠ Entra en una partida antes de guardar.");
+                return;
+            }
+            try
+            {
+                Type saveType = FindRuntimeType("com.sfbgames.playmaker.CrowCountrySave");
+                MethodInfo gtb = saveType?.GetMethod("GlobalsToBytes", BindingFlags.Public | BindingFlags.Static);
+                MethodInfo sts = saveType?.GetMethod("SaveToSlot", BindingFlags.Public | BindingFlags.Static);
+                if (gtb == null || sts == null)
+                {
+                    ShowInGameNotice("⚠ No se pudo acceder al sistema de guardado.");
+                    return;
+                }
+                object filter = GetGameplayFilter();
+                byte[] bytes = gtb.Invoke(null, new[] { filter }) as byte[];
+                if (bytes == null || bytes.Length == 0)
+                {
+                    ShowInGameNotice("⚠ Error al serializar el estado.");
+                    return;
+                }
+                string scenePath = sc.path ?? "";
+                if (scenePath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                    scenePath = scenePath.Substring(7);
+                if (scenePath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                    scenePath = scenePath.Substring(0, scenePath.Length - 6);
+                string roomLabel = NiceRoomLabel(scenePath);
+                bool ok = (bool)sts.Invoke(null, new object[] { slot, bytes, scenePath, roomLabel, false });
+                if (ok)
+                {
+                    WriteSidecarPos(slot, scenePath);
+                    RefreshSaveSlotsMeta();
+                    ShowInGameNotice("💾 Guardado en " + GetSlotDisplayLabel(slot) + " (" + roomLabel + ")");
+                }
+                else
+                {
+                    ShowInGameNotice("⚠ No se pudo escribir la partida.");
+                }
+            }
+            catch (Exception)
+            {
+                ShowInGameNotice("⚠ Error al guardar la partida.");
+            }
+        }
+
+        public void QuickLoadSlot(string slotStr)
+        {
+            if (!int.TryParse(slotStr, out int slot) || slot < 1 || slot > 4) slot = 4;
+            try
+            {
+                Type saveType = FindRuntimeType("com.sfbgames.playmaker.CrowCountrySave");
+                MethodInfo lfs = saveType?.GetMethod("LoadFromSlot", BindingFlags.Public | BindingFlags.Static);
+                MethodInfo btg = saveType?.GetMethod("BytesToGlobals", BindingFlags.Public | BindingFlags.Static);
+                if (lfs == null || btg == null)
+                {
+                    ShowInGameNotice("⚠ No se pudo acceder al sistema de carga.");
+                    return;
+                }
+                object slotObj = lfs.Invoke(null, new object[] { slot, true });
+                if (slotObj == null)
+                {
+                    ShowInGameNotice("⚠ " + GetSlotDisplayLabel(slot) + " está vacío.");
+                    return;
+                }
+                Type st = slotObj.GetType();
+                byte[] bytes = st.GetField("globalVarsBytes", BindingFlags.Public | BindingFlags.Instance)?.GetValue(slotObj) as byte[];
+                string scenePath = st.GetField("lastSavePointScene", BindingFlags.Public | BindingFlags.Instance)?.GetValue(slotObj) as string ?? "";
+                if (bytes == null || bytes.Length == 0 || string.IsNullOrEmpty(scenePath))
+                {
+                    ShowInGameNotice("⚠ Partida dañada o vacía.");
+                    return;
+                }
+                object filter = GetGameplayFilter();
+                btg.Invoke(null, new object[] { bytes, true, filter });
+                _pendingRestoreSlot = slot;
+                _pendingRestoreScene = scenePath;
+                string loadTarget = scenePath;
+                if (loadTarget.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                    loadTarget = loadTarget.Substring(7);
+                if (loadTarget.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                    loadTarget = loadTarget.Substring(0, loadTarget.Length - 6);
+                string leaf = NiceRoomLabel(loadTarget);
+                ShowInGameNotice("📂 Cargando " + GetSlotDisplayLabel(slot) + "...");
+                if (Application.CanStreamedLevelBeLoaded(loadTarget))
+                    SceneManager.LoadScene(loadTarget);
+                else
+                    SceneManager.LoadScene(leaf);
+            }
+            catch (Exception)
+            {
+                ShowInGameNotice("⚠ Error al cargar la partida.");
+            }
         }
     }
 }

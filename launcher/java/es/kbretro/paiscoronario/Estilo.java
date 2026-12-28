@@ -12,13 +12,13 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
-import android.graphics.Shader;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -47,15 +47,49 @@ final class Estilo {
     static final int CONTROL = Color.rgb(34, 40, 56);
     static final int CARMESI = Color.rgb(196, 44, 58);
     static final int AMBAR   = Color.rgb(240, 168, 64);
-    static final int CIAN    = Color.rgb(255, 214, 118); // acento cálido ámbar brillante para foco
+    static final int CIAN    = Color.rgb(255, 206, 102); // acento cálido ámbar brillante para foco
     static final int TEXTO   = Color.rgb(244, 240, 230);
     static final int TENUE   = Color.rgb(176, 178, 184);
 
-    static final int FORMA_FILA    = 0;
-    static final int FORMA_PESTANA = 1;
-    static final int FORMA_PANEL   = 2;
-
     private static final Map<String, Bitmap> CACHE_BMP = new HashMap<>();
+
+    static boolean esPantallaCuadrada(Context c) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        int ancho = Math.max(dm.widthPixels, dm.heightPixels);
+        int alto = Math.max(1, Math.min(dm.widthPixels, dm.heightPixels));
+        return ((float) ancho / alto) < 1.5f;
+    }
+
+    static int fondoPantalla(Context c) {
+        String nombre = esPantallaCuadrada(c) ? "fondo_cuadrado" : "fondo_panoramico";
+        return c.getResources().getIdentifier(nombre, "drawable", c.getPackageName());
+    }
+
+    /** Tamaño del panel adaptado a la proporción real para evitar que marco_panel se estire y borre. */
+    static int[] tamanoPanel(Context c, boolean compacto) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        int w = dm.widthPixels;
+        int h = dm.heightPixels;
+        if (esPantallaCuadrada(c)) {
+            if (compacto) {
+                return new int[] {
+                    Math.min(dp(c, 480), Math.round(w * 0.88f)),
+                    Math.min(dp(c, 420), Math.round(h * 0.86f))
+                };
+            }
+            return new int[] { Math.round(w * 0.92f), Math.round(h * 0.90f) };
+        }
+        if (compacto) {
+            return new int[] {
+                Math.min(dp(c, 540), Math.round(w * 0.72f)),
+                Math.min(dp(c, 400), Math.round(h * 0.88f))
+            };
+        }
+        return new int[] {
+            Math.min(dp(c, 680), Math.round(w * 0.80f)),
+            Math.min(dp(c, 460), Math.round(h * 0.90f))
+        };
+    }
 
     private static Bitmap cargarBmp(Context c, String nombre) {
         if (CACHE_BMP.containsKey(nombre)) return CACHE_BMP.get(nombre);
@@ -122,148 +156,104 @@ final class Estilo {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    /** Borde luminoso de foco que sigue exactamente la silueta biselada/octagonal de cada placa 9-slice. */
-    static final class FormaFocoDrawable extends Drawable {
-        private final int forma;
-        private final int sL, sT, dL, dT;
-        private final float chSrcX, chSrcY;
-        private final float strokeMain, strokeGlow, inset;
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint  = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
+    /** Marco discreto y nítido para cada icono del lanzador (corchetes dorados + flecha superior al enfocar). */
+    static final class MarcoIconoLanzadorDrawable extends Drawable {
+        private final float radius;
+        private final float thinStroke;
+        private final float bracketStroke;
+        private final float chevW;
+        private final float chevH;
+        private final float inset;
+        private boolean seleccionado;
 
-        FormaFocoDrawable(Context c, int forma) {
-            this.forma = forma;
-            if (forma == FORMA_PESTANA) {
-                // marco_pestana: 355x110, bisel (32,0)->(1,36), 9-slice sL=42,sT=38 -> dL=18dp,dT=14dp
-                this.sL = 42; this.sT = 38;
-                this.chSrcX = 32f; this.chSrcY = 36f;
-                this.dL = dp(c, 18); this.dT = dp(c, 14);
-            } else if (forma == FORMA_PANEL) {
-                // marco_panel: 720x575, bisel (48,0)->(3,48), 9-slice sL=88,sT=84 -> dL=32dp,dT=30dp
-                this.sL = 88; this.sT = 84;
-                this.chSrcX = 48f; this.chSrcY = 48f;
-                this.dL = dp(c, 32); this.dT = dp(c, 30);
-            } else {
-                // marco_fila: 640x67, bisel (10,0)->(0,10), 9-slice sL=48,sT=16 -> dL=20dp,dT=8dp
-                this.sL = 48; this.sT = 16;
-                this.chSrcX = 10f; this.chSrcY = 10f;
-                this.dL = dp(c, 20); this.dT = dp(c, 8);
-            }
-            this.strokeMain = dp(c, 2.2f);
-            this.strokeGlow = dp(c, 5.2f);
-            this.inset = dp(c, 1.0f);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bracketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint chevPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+        private final Path chevPath = new Path();
+
+        MarcoIconoLanzadorDrawable(Context c) {
+            this.radius = dp(c, 10);
+            this.thinStroke = dp(c, 1);
+            this.bracketStroke = dp(c, 2.3f);
+            this.chevW = dp(c, 5.5f);
+            this.chevH = dp(c, 4.5f);
+            this.inset = dp(c, 2);
 
             fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(Color.argb(30, 255, 206, 102));
-
-            glowPaint.setStyle(Paint.Style.STROKE);
-            glowPaint.setStrokeWidth(strokeGlow);
-            glowPaint.setStrokeJoin(Paint.Join.ROUND);
-            glowPaint.setColor(Color.argb(115, 255, 178, 52));
-
             rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(strokeMain);
-            rimPaint.setStrokeJoin(Paint.Join.ROUND);
-            rimPaint.setColor(CIAN);
+            rimPaint.setStrokeWidth(thinStroke);
+
+            bracketPaint.setStyle(Paint.Style.STROKE);
+            bracketPaint.setStrokeWidth(bracketStroke);
+            bracketPaint.setStrokeCap(Paint.Cap.SQUARE);
+            bracketPaint.setColor(CIAN);
+
+            chevPaint.setStyle(Paint.Style.FILL);
+            chevPaint.setColor(CIAN);
+        }
+
+        void setSeleccionado(boolean sel) {
+            if (this.seleccionado != sel) {
+                this.seleccionado = sel;
+                invalidateSelf();
+            }
         }
 
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
             if (b.isEmpty()) return;
-            float w = b.width();
-            float h = b.height();
-            float dl = Math.min(dL, w * 0.5f);
-            float dt = Math.min(dT, h * 0.5f);
-            float cx = dl * (chSrcX / sL);
-            float cy = dt * (chSrcY / sT);
-            if (forma == FORMA_PESTANA) {
-                cy = Math.min(cy, h * 0.44f);
-                cx = Math.min(cx, w * 0.28f);
+
+            rf.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+            if (seleccionado) {
+                fillPaint.setColor(Color.argb(185, 18, 16, 16));
+                rimPaint.setColor(Color.argb(110, 240, 168, 64));
             } else {
-                cx = Math.min(cx, w * 0.25f);
-                cy = Math.min(cy, h * 0.42f);
+                fillPaint.setColor(Color.argb(95, 10, 14, 22));
+                rimPaint.setColor(Color.argb(75, 130, 112, 86));
             }
+            canvas.drawRoundRect(rf, radius, radius, fillPaint);
+            canvas.drawRoundRect(rf, radius, radius, rimPaint);
 
-            float l = b.left + inset;
-            float t = b.top + inset;
-            float r = b.right - inset;
-            float bt = b.bottom - inset;
+            if (seleccionado) {
+                float arm = Math.min(rf.width(), rf.height()) * 0.22f;
+                float l = rf.left;
+                float t = rf.top;
+                float r = rf.right;
+                float bt = rf.bottom;
+                // Esquinas tácticas ┌ ┐ └ ┘
+                canvas.drawLine(l, t, l + arm, t, bracketPaint);
+                canvas.drawLine(l, t, l, t + arm, bracketPaint);
+                canvas.drawLine(r - arm, t, r, t, bracketPaint);
+                canvas.drawLine(r, t, r, t + arm, bracketPaint);
+                canvas.drawLine(l, bt, l + arm, bt, bracketPaint);
+                canvas.drawLine(l, bt - arm, l, bt, bracketPaint);
+                canvas.drawLine(r - arm, bt, r, bt, bracketPaint);
+                canvas.drawLine(r, bt - arm, r, bt, bracketPaint);
 
-            path.reset();
-            path.moveTo(l + cx, t);
-            path.lineTo(r - cx, t);
-            path.lineTo(r, t + cy);
-            path.lineTo(r, bt - cy);
-            path.lineTo(r - cx, bt);
-            path.lineTo(l + cx, bt);
-            path.lineTo(l, bt - cy);
-            path.lineTo(l, t + cy);
-            path.close();
-
-            canvas.drawPath(path, fillPaint);
-            canvas.drawPath(path, glowPaint);
-            canvas.drawPath(path, rimPaint);
+                // Pequeño puntero ▼ centrado en el borde superior
+                float cx = rf.centerX();
+                chevPath.reset();
+                chevPath.moveTo(cx - chevW, t - inset * 0.5f);
+                chevPath.lineTo(cx + chevW, t - inset * 0.5f);
+                chevPath.lineTo(cx, t + chevH);
+                chevPath.close();
+                canvas.drawPath(chevPath, chevPaint);
+            }
         }
 
         @Override public void setAlpha(int alpha) {
-            fillPaint.setAlpha(Math.round(30 * (alpha / 255f)));
-            glowPaint.setAlpha(Math.round(115 * (alpha / 255f)));
+            fillPaint.setAlpha(alpha);
             rimPaint.setAlpha(alpha);
+            bracketPaint.setAlpha(alpha);
+            chevPaint.setAlpha(alpha);
             invalidateSelf();
         }
         @Override public void setColorFilter(ColorFilter cf) {
             rimPaint.setColorFilter(cf);
-            invalidateSelf();
-        }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
-
-    /** Halo radial cálido detrás del icono seleccionado en el lanzador. */
-    static final class HaloIconoDrawable extends Drawable {
-        private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int lastW = -1, lastH = -1;
-
-        HaloIconoDrawable(Context c) {
-            ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(dp(c, 2.2f));
-            ring.setColor(Color.argb(190, 255, 214, 118));
-        }
-
-        @Override public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            if (b.isEmpty()) return;
-            int w = b.width(), h = b.height();
-            float cx = b.exactCenterX();
-            float cy = b.exactCenterY();
-            float radius = Math.min(w, h) * 0.50f;
-            if (w != lastW || h != lastH) {
-                lastW = w; lastH = h;
-                glow.setShader(new RadialGradient(
-                        cx, cy, Math.max(1f, radius),
-                        new int[] {
-                            Color.argb(165, 255, 206, 102),
-                            Color.argb(105, 232, 92, 48),
-                            Color.argb(42, 196, 44, 58),
-                            Color.argb(0, 196, 44, 58)
-                        },
-                        new float[] { 0f, 0.45f, 0.78f, 1f },
-                        Shader.TileMode.CLAMP));
-            }
-            canvas.drawCircle(cx, cy, radius, glow);
-            canvas.drawCircle(cx, cy, radius * 0.78f, ring);
-        }
-
-        @Override public void setAlpha(int alpha) {
-            glow.setAlpha(alpha);
-            ring.setAlpha(Math.round(190 * (alpha / 255f)));
-            invalidateSelf();
-        }
-        @Override public void setColorFilter(ColorFilter cf) {
-            glow.setColorFilter(cf);
-            ring.setColorFilter(cf);
+            bracketPaint.setColorFilter(cf);
+            chevPaint.setColorFilter(cf);
             invalidateSelf();
         }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
@@ -322,7 +312,6 @@ final class Estilo {
                 } catch (IllegalArgumentException ignored) {
                     return;
                 }
-                // Coordenadas relativas al contenido completo (sumando scrollY actual).
                 int itemCenter = tmpRect.centerY() + getScrollY();
                 int desired = itemCenter - (viewH / 2);
                 int maxScroll = Math.max(0, contentH - viewH);
@@ -374,7 +363,7 @@ final class Estilo {
     static Drawable pestana(Context c, boolean activa) {
         Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_activa" : "marco_pestana");
         if (bmp != null) {
-            return new NineSliceDrawable(bmp, 42, 38, 42, 38, dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
+            return new NineSliceDrawable(bmp, 58, 24, 58, 24, dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
         }
         return fondo(c, activa ? Color.argb(190, 176, 36, 44) : Color.argb(140, 34, 40, 56), 10);
     }
@@ -433,31 +422,16 @@ final class Estilo {
         b.setMinimumHeight(0);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
-        focoForma(b, FORMA_PESTANA, null);
+        foco(b, 8, null);
         return b;
     }
 
-    /** Selección con mando que sigue la silueta exacta de la tarjeta (fila / pestaña / panel). */
-    static void focoForma(View v, int forma, Runnable alEnfocar) {
-        Context c = v.getContext();
-        v.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= 26) {
-            v.setDefaultFocusHighlightEnabled(false);
-        }
-        final Drawable borde = new FormaFocoDrawable(c, forma);
-        v.setOnFocusChangeListener((view, tiene) -> {
-            if (Build.VERSION.SDK_INT >= 23) {
-                view.setForeground(tiene ? borde : null);
-            }
-            view.setAlpha(tiene ? 1f : 0.92f);
-            if (tiene && alEnfocar != null) {
-                alEnfocar.run();
-            }
-        });
+    /** Selección con mando: borde limpio y nítido en ámbar sin halo borroso. */
+    static void foco(View v, float radio) {
+        foco(v, radio, null);
     }
 
-    /** Selección con mando: borde brillante ámbar redondeado (para tarjetas redondeadas como Logros). */
-    static void foco(View v, float radio) {
+    static void foco(View v, float radio, Runnable alEnfocar) {
         Context c = v.getContext();
         v.setFocusable(true);
         if (Build.VERSION.SDK_INT >= 26) {
@@ -471,7 +445,10 @@ final class Estilo {
             if (Build.VERSION.SDK_INT >= 23) {
                 view.setForeground(tiene ? borde : null);
             }
-            view.setAlpha(tiene ? 1f : 0.92f);
+            view.setAlpha(tiene ? 1f : 0.94f);
+            if (tiene && alEnfocar != null) {
+                alEnfocar.run();
+            }
         });
     }
 

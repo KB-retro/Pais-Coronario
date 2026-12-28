@@ -182,14 +182,20 @@ def main():
 \t\t\tint w2 = Mathf.Max(8, Mathf.RoundToInt(351f * aspect));
 \t\t\tint wA = Mathf.Max(16, Mathf.RoundToInt(400f * aspect));
 \t\t\tint wD = Mathf.Max(8, Mathf.RoundToInt(234f * aspect));
-\t\t\tcamRenderTexture1 = new RenderTexture(w1, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-\t\t\tcamRenderTexture2 = new RenderTexture(w2, 351, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\tcamRenderTexture1 = new RenderTexture(w1, 702, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\tcamRenderTexture1.wrapMode = TextureWrapMode.Clamp;
+\t\t\tcamRenderTexture2 = new RenderTexture(w2, 351, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\tcamRenderTexture2.wrapMode = TextureWrapMode.Clamp;
 \t\t\ttexA550x400 = new RenderTexture(wA, 400, 0, RenderTextureFormat.ARGB32);
 \t\t\ttexA550x400.filterMode = FilterMode.Point;
+\t\t\ttexA550x400.wrapMode = TextureWrapMode.Clamp;
 \t\t\ttexB1248x702 = new RenderTexture(w1, 702, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+\t\t\ttexB1248x702.wrapMode = TextureWrapMode.Clamp;
 \t\t\ttexC1248x702 = new RenderTexture(w1, 702, 0);
+\t\t\ttexC1248x702.wrapMode = TextureWrapMode.Clamp;
 \t\t\ttexD416x234 = new RenderTexture(wD, 234, 0);
 \t\t\ttexD416x234.filterMode = FilterMode.Point;
+\t\t\ttexD416x234.wrapMode = TextureWrapMode.Clamp;
 \t\t\tif (crtPostProMaterial != null) crtPostProMaterial.SetTexture("_BlurTex", texC1248x702);
 \t\t\tif (crtPostProAlphaMaterial != null) crtPostProAlphaMaterial.SetTexture("_BlurTex", texC1248x702);
 \t\t\tif (camera != null) camera.aspect = aspect;
@@ -424,6 +430,7 @@ namespace Code.com.sfbgames.crowcountry
     if os.path.exists(save_cs_path):
         with open(save_cs_path, "r", encoding="utf-8") as f:
             sv = f.read()
+        changed_sv = False
         if "PAIS_CORONARIO_SAVE_PATH" not in sv:
             sv = "// PAIS_CORONARIO_SAVE_PATH\n" + sv
             sv = sv.replace(
@@ -442,8 +449,144 @@ namespace Code.com.sfbgames.crowcountry
                 'File.Open(filePath, FileMode.OpenOrCreate)',
                 'File.Open(filePath, FileMode.Create)',
             )
+            changed_sv = True
+        if "cachedGameplayFilter" not in sv:
+            sv = sv.replace(
+                "public static int currentSaveCount;",
+                "public static int currentSaveCount;\n\n\tpublic static PMGlobalVarFilter cachedGameplayFilter;",
+                1,
+            )
+            changed_sv = True
+        if changed_sv:
             with open(save_cs_path, "w", encoding="utf-8") as f:
                 f.write(sv)
+
+    # 5c2. Quick Resume & Quick Save/Load hooks (Logos -> PMLoadLatestSlot, cache SaveFilterProgress, sidecar cleanup)
+    pm_dir_sfg = os.path.join(assets, "Scripts", "Assembly-CSharp", "com", "sfbgames", "playmaker")
+
+    ps5_intent_path = os.path.join(pm_dir_sfg, "PMPS5Intent.cs")
+    if os.path.exists(ps5_intent_path):
+        with open(ps5_intent_path, "r", encoding="utf-8") as f:
+            pi_txt = f.read()
+        if "PAIS_CORONARIO_QUICK_RESUME" not in pi_txt and "Fsm.Event(noIntent);" in pi_txt:
+            repl = (
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\t\tif (PaisCoronario.AndroidPort.AndroidPortBootstrap.ConsumeQuickResume())\n"
+                "\t\t\t{\n"
+                "\t\t\t\tFsm.Event(isIntent);\n"
+                "\t\t\t\treturn;\n"
+                "\t\t\t}\n"
+                "#endif\n"
+                "\t\t\tFsm.Event(noIntent);"
+            )
+            with open(ps5_intent_path, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_QUICK_RESUME\n" + pi_txt.replace("Fsm.Event(noIntent);", repl, 1))
+            print("Patched PMPS5Intent.cs for Quick Resume.")
+
+    load_latest_path = os.path.join(pm_dir_sfg, "PMLoadLatestSlot.cs")
+    if os.path.exists(load_latest_path):
+        with open(load_latest_path, "r", encoding="utf-8") as f:
+            ll_txt = f.read()
+        if "PAIS_CORONARIO_LOAD_LATEST_SLOT4" not in ll_txt:
+            ll_new = """// PAIS_CORONARIO_LOAD_LATEST_SLOT4
+using HutongGames.PlayMaker;
+using UnityEngine;
+
+namespace com.sfbgames.playmaker
+{
+\tpublic class PMLoadLatestSlot : FsmStateAction
+\t{
+\t\tpublic FsmString sceneToLoad;
+
+\t\tpublic PMGlobalVarFilter filter;
+
+\t\tpublic FsmEvent loadedData;
+
+\t\tpublic FsmEvent noData;
+
+\t\tpublic override void OnEnter()
+\t\t{
+\t\t\tif (filter != null)
+\t\t\t{
+\t\t\t\tCrowCountrySave.cachedGameplayFilter = filter;
+\t\t\t}
+\t\t\tCrowCountrySaveSlot latest = null;
+\t\t\tint chosenSlotId = -1;
+\t\t\tfor (int s = 1; s <= 4; s++)
+\t\t\t{
+\t\t\t\tCrowCountrySaveSlot cand = CrowCountrySave.LoadFromSlot(s);
+\t\t\t\tif (cand != null && (latest == null || cand.lastSaveTime > latest.lastSaveTime))
+\t\t\t\t{
+\t\t\t\t\tlatest = cand;
+\t\t\t\t\tchosenSlotId = s;
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (latest != null)
+\t\t\t{
+\t\t\t\tCrowCountrySave.BytesToGlobals(latest.globalVarsBytes, doSet: true, filter);
+\t\t\t\tif (sceneToLoad != null)
+\t\t\t\t{
+\t\t\t\t\tsceneToLoad.Value = latest.lastSavePointScene;
+\t\t\t\t}
+\t\t\t\tCrowCountrySave.currentSaveCount = latest.lastSaveNumber;
+#if UNITY_ANDROID && !UNITY_EDITOR
+\t\t\t\tPaisCoronario.AndroidPort.AndroidPortBootstrap.NotifySlotLoadedFromGame(chosenSlotId, sceneToLoad != null ? sceneToLoad.Value : "");
+#endif
+\t\t\t\tFsm.Event(loadedData);
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\tFsm.Event(noData);
+\t\t\t}
+\t\t}
+\t}
+}
+"""
+            with open(load_latest_path, "w", encoding="utf-8") as f:
+                f.write(ll_new)
+            print("Patched PMLoadLatestSlot.cs to support Slot 4 and cache filter.")
+
+    save_game_path = os.path.join(pm_dir_sfg, "PMSaveGame.cs")
+    if os.path.exists(save_game_path):
+        with open(save_game_path, "r", encoding="utf-8") as f:
+            sg_txt = f.read()
+        if "PAIS_CORONARIO_QUICK_SAVE_HOOK" not in sg_txt and "Fsm.Event(flag ? isSuccess : isFailure);" in sg_txt:
+            inject = (
+                "if (isGameplay && filter != null) { CrowCountrySave.cachedGameplayFilter = filter; }\n"
+                "\t\t\t"
+                "if (flag)\n"
+                "\t\t\t{\n"
+                "\t\t\t\ttry\n"
+                "\t\t\t\t{\n"
+                "\t\t\t\t\tstring posPath = System.IO.Path.Combine(Application.persistentDataPath, \"Saves\", \"save\" + slotID.Value + \".pos\");\n"
+                "\t\t\t\t\tif (System.IO.File.Exists(posPath)) System.IO.File.Delete(posPath);\n"
+                "\t\t\t\t}\n"
+                "\t\t\t\tcatch (System.Exception) { }\n"
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\t\t\tPaisCoronario.AndroidPort.AndroidPortBootstrap.RefreshSaveSlotsMeta();\n"
+                "#endif\n"
+                "\t\t\t}\n"
+                "\t\t\tFsm.Event(flag ? isSuccess : isFailure);"
+            )
+            with open(save_game_path, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_QUICK_SAVE_HOOK\n" + sg_txt.replace("Fsm.Event(flag ? isSuccess : isFailure);", inject, 1))
+            print("Patched PMSaveGame.cs for metadata sync & sidecar cleanup.")
+
+    load_game_path = os.path.join(pm_dir_sfg, "PMLoadGame.cs")
+    if os.path.exists(load_game_path):
+        with open(load_game_path, "r", encoding="utf-8") as f:
+            lg_txt = f.read()
+        if "PAIS_CORONARIO_QUICK_LOAD_HOOK" not in lg_txt and "CrowCountrySave.BytesToGlobals(crowCountrySaveSlot.globalVarsBytes, doSet: true, filter);" in lg_txt:
+            inject = (
+                "if (isGameplay && filter != null) { CrowCountrySave.cachedGameplayFilter = filter; }\n"
+                "\t\t\tCrowCountrySave.BytesToGlobals(crowCountrySaveSlot.globalVarsBytes, doSet: true, filter);\n"
+                "#if UNITY_ANDROID && !UNITY_EDITOR\n"
+                "\t\t\tPaisCoronario.AndroidPort.AndroidPortBootstrap.NotifySlotLoadedFromGame(slotID.Value, crowCountrySaveSlot.lastSavePointScene);\n"
+                "#endif"
+            )
+            with open(load_game_path, "w", encoding="utf-8") as f:
+                f.write("// PAIS_CORONARIO_QUICK_LOAD_HOOK\n" + lg_txt.replace("CrowCountrySave.BytesToGlobals(crowCountrySaveSlot.globalVarsBytes, doSet: true, filter);", inject, 1))
+            print("Patched PMLoadGame.cs to cache filter & trigger sidecar restore.")
 
     load_scene_path = os.path.join(assets, "Scripts", "Assembly-CSharp", "HutongGames", "PlayMaker", "Actions", "LoadScene.cs")
     if os.path.exists(load_scene_path):

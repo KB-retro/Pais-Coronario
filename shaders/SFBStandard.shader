@@ -36,7 +36,9 @@ Shader "SFBStandard" {
 
 		CGPROGRAM
 		#pragma target 3.0
-		#pragma surface surf Standard fullforwardshadows
+		#pragma surface surf Standard fullforwardshadows keepalpha addshadow
+		#pragma multi_compile_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
+		#pragma multi_compile_local _ _DETAIL_MULX2
 		#pragma skip_variants FOG_EXP FOG_EXP2 DYNAMICLIGHTMAP_ON DIRLIGHTMAP_COMBINED
 		#include "UnityCG.cginc"
 
@@ -45,8 +47,11 @@ Shader "SFBStandard" {
 		sampler2D _BumpMap;
 		sampler2D _OcclusionMap;
 		sampler2D _EmissionMap;
+		sampler2D _DetailAlbedoMap;
 
 		fixed4 _Color;
+		half _Cutoff;
+		half _Mode;
 		half _Glossiness;
 		half _Metallic;
 		half _BumpScale;
@@ -56,19 +61,48 @@ Shader "SFBStandard" {
 		struct Input {
 			float2 uv_MainTex;
 			float2 uv_BumpMap;
+			float2 uv_DetailAlbedoMap;
 			fixed4 color : COLOR;
 		};
 
 		void surf(Input IN, inout SurfaceOutputStandard o) {
 			fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
+			#if defined(_DETAIL_MULX2)
+				fixed3 detail = tex2D(_DetailAlbedoMap, IN.uv_DetailAlbedoMap).rgb;
+				c.rgb *= detail * unity_ColorSpaceDouble.rgb;
+			#endif
+			c.rgb = max(c.rgb, 0.0);
+			c.a = saturate(c.a);
+
+			#if defined(_ALPHATEST_ON)
+				clip(c.a - _Cutoff);
+				o.Alpha = 1.0;
+			#elif defined(_ALPHAPREMULTIPLY_ON)
+				c.rgb *= c.a;
+				o.Alpha = c.a;
+			#elif defined(_ALPHABLEND_ON)
+				o.Alpha = c.a;
+			#else
+				if (_Mode > 0.5 && _Mode < 1.5) {
+					clip(c.a - _Cutoff);
+					o.Alpha = 1.0;
+				} else if (_Mode > 1.5 && _Mode < 2.5) {
+					o.Alpha = c.a;
+				} else if (_Mode > 2.5) {
+					c.rgb *= c.a;
+					o.Alpha = c.a;
+				} else {
+					o.Alpha = 1.0;
+				}
+			#endif
+
 			fixed4 mg = tex2D(_MetallicGlossMap, IN.uv_MainTex);
-			o.Albedo = c.rgb;
-			o.Alpha = c.a;
+			o.Albedo = saturate(c.rgb);
 			o.Metallic = mg.r * _Metallic;
 			o.Smoothness = _Glossiness * mg.a;
 			o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale);
 			o.Occlusion = lerp(1.0, tex2D(_OcclusionMap, IN.uv_MainTex).g, _OcclusionStrength);
-			o.Emission = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb;
+			o.Emission = max(tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb, 0.0);
 		}
 		ENDCG
 	}

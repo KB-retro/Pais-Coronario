@@ -3,6 +3,7 @@ package es.kbretro.paiscoronario;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,15 +29,36 @@ import com.unity3d.player.UnityPlayer;
 import com.unity3d.player.UnityPlayerActivity;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Activity del juego en proceso :juego con puente de mando físico JNI para Rewired,
  *  notificaciones de logros de Steam y menú rápido por secciones (estilo Ferrari-Chic). */
 public class JuegoActivity extends UnityPlayerActivity {
+    private static final int REQ_EDIT_TOUCH = 2001;
+    public static volatile boolean inicioRapido = false;
+
+    /** Consume la bandera de Inicio rápido lanzada desde el lanzador para saltar al último guardado. */
+    public static boolean consumirInicioRapido() {
+        boolean v = inicioRapido;
+        inicioRapido = false;
+        return v;
+    }
+
+    /** Muestra un aviso breve flotante en la parte superior desde Unity (p. ej. partida guardada/cargada). */
+    public static void mostrarAvisoEnJuego(String msg) {
+        JuegoActivity act = instancia;
+        if (act == null || msg == null || msg.isEmpty()) return;
+        act.runOnUiThread(() -> act.mostrarToastJuego(msg));
+    }
+
     // Estado del mando físico leído desde Unity (CrowCountryTouchControls.cs) vía JNI.
     public static volatile int padButtons = 0;
     private static final AtomicInteger padDownLatch = new AtomicInteger(0);
@@ -479,6 +501,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         }
     };
     private int seccionMenu = 0;
+    private int vistaJuego = 0; // 0=principal, 1=guardar ranuras, 2=cargar ranuras
     private int filaIndice = 0;
     private long ultimoMovStickMs = 0L;
     private long ultimoAccionMenuMs = 0L;
@@ -525,6 +548,9 @@ public class JuegoActivity extends UnityPlayerActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instancia = this;
+        if (getIntent() != null && getIntent().getBooleanExtra("inicio_rapido", false)) {
+            inicioRapido = true;
+        }
         vibracionPrefCache = Ajustes.vibracion(this);
         resetPadState();
         padActivo = Estilo.hayMando();
@@ -532,6 +558,23 @@ public class JuegoActivity extends UnityPlayerActivity {
         Estilo.pantallaCompleta(this);
         construirMenuRapido();
         Logros.oyente = id -> runOnUiThread(() -> mostrarLogro(id));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra("inicio_rapido", false)) {
+            inicioRapido = true;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EDIT_TOUCH) {
+            notificarUnity();
+            Estilo.pantallaCompleta(this);
+        }
     }
 
     @Override
@@ -562,6 +605,38 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     public void abrirLogrosDesdeUnity() {
         runOnUiThread(() -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
+    }
+
+    private void mostrarToastJuego(String msg) {
+        LinearLayout toast = new LinearLayout(this);
+        toast.setOrientation(LinearLayout.HORIZONTAL);
+        toast.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(232, 12, 16, 24));
+        bg.setCornerRadius(Estilo.dp(this, 8));
+        bg.setStroke(Estilo.dp(this, 1.5f), Estilo.AMBAR);
+        toast.setBackground(bg);
+        int ph = Estilo.dp(this, 14);
+        int pv = Estilo.dp(this, 8);
+        toast.setPadding(ph, pv, ph, pv);
+        toast.addView(Estilo.texto(this, msg, 12.5f, Estilo.TEXTO, true));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = Estilo.dp(this, 18);
+
+        ViewGroup root = (ViewGroup) getWindow().getDecorView();
+        root.addView(toast, lp);
+        toast.setAlpha(0f);
+        toast.setTranslationY(-Estilo.dp(this, 18));
+        toast.animate().alpha(1f).translationY(0f).setDuration(200).start();
+        uiHandler.postDelayed(() -> toast.animate()
+                .alpha(0f)
+                .translationY(-Estilo.dp(this, 18))
+                .setDuration(220)
+                .withEndAction(() -> root.removeView(toast))
+                .start(), 2600);
     }
 
     private void mostrarLogro(String id) {
@@ -627,6 +702,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                         ultimoAccionMenuMs = now;
                         int delta = (kc == KeyEvent.KEYCODE_BUTTON_R1) ? 1 : (SECCIONES.length - 1);
                         seccionMenu = (seccionMenu + delta) % SECCIONES.length;
+                        vistaJuego = 0;
                         filaIndice = 0;
                         pintarSeccionMenu();
                     }
@@ -673,7 +749,13 @@ public class JuegoActivity extends UnityPlayerActivity {
                 }
                 if (kc == KeyEvent.KEYCODE_BUTTON_B || kc == KeyEvent.KEYCODE_ESCAPE) {
                     if (primerPulso) {
-                        cerrarMenu();
+                        if (seccionMenu == 0 && vistaJuego != 0) {
+                            vistaJuego = 0;
+                            filaIndice = 0;
+                            pintarSeccionMenu();
+                        } else {
+                            cerrarMenu();
+                        }
                     }
                     return true;
                 }
@@ -758,7 +840,13 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     private void toggleMenu() {
         if (menuAbierto) {
-            cerrarMenu();
+            if (seccionMenu == 0 && vistaJuego != 0) {
+                vistaJuego = 0;
+                filaIndice = 0;
+                pintarSeccionMenu();
+            } else {
+                cerrarMenu();
+            }
         } else {
             abrirMenu();
         }
@@ -767,6 +855,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     private void abrirMenu() {
         menuAbierto = true;
         seccionMenu = 0;
+        vistaJuego = 0;
         filaIndice = 0;
         ultimoMovStickMs = 0L;
         detenerVibracion();
@@ -783,6 +872,7 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     void cerrarMenu() {
         menuAbierto = false;
+        vistaJuego = 0;
         if (overlayMenu != null) {
             overlayMenu.setVisibility(View.GONE);
         }
@@ -868,14 +958,68 @@ public class JuegoActivity extends UnityPlayerActivity {
         card.addView(ayuda, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int maxW = Math.min(Estilo.dp(this, 500), Math.round(dm.widthPixels * 0.90f));
-        int maxH = Math.min(Estilo.dp(this, 390), Math.round(dm.heightPixels * 0.88f));
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(maxW, maxH, Gravity.CENTER);
+        int[] tam = Estilo.tamanoPanel(this, true);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(tam[0], tam[1], Gravity.CENTER);
         overlayMenu.addView(card, clp);
         addContentView(overlayMenu, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pintarSeccionMenu();
+    }
+
+    private Properties leerMetaGuardados() {
+        Properties props = new Properties();
+        File metaFile = new File(Ajustes.carpetaSaves(this), "slots_meta.properties");
+        if (metaFile.isFile()) {
+            try (FileInputStream in = new FileInputStream(metaFile)) {
+                props.load(in);
+            } catch (IOException ignored) {}
+        }
+        return props;
+    }
+
+    private String descripcionRanura(int slot, Properties meta) {
+        String base = (slot == 4) ? "Guardado rápido" : ("Ranura " + slot);
+        File sav = new File(Ajustes.carpetaSaves(this), "save" + slot + ".sav");
+        if (!sav.isFile() || sav.length() <= 0) {
+            return base + "  —  Vacía";
+        }
+        String room = meta.getProperty("slot." + slot + ".room", "").trim();
+        String date = meta.getProperty("slot." + slot + ".date", "").trim();
+        StringBuilder sb = new StringBuilder(base);
+        if (!room.isEmpty()) sb.append("  ·  ").append(room);
+        if (!date.isEmpty()) sb.append(" (").append(date).append(")");
+        return sb.toString();
+    }
+
+    private void pintarSelectorRanuras(boolean guardar) {
+        notaMenu(guardar
+                ? "Elige una ranura para guardar tu posición y progreso:"
+                : "Elige una ranura para cargar:");
+        Properties meta = leerMetaGuardados();
+        int[] orden = { 4, 1, 2, 3 };
+        for (int s : orden) {
+            final int slot = s;
+            File sav = new File(Ajustes.carpetaSaves(this), "save" + slot + ".sav");
+            boolean existe = sav.isFile() && sav.length() > 0;
+            String icono = guardar ? "💾  " : "📂  ";
+            String label = icono + descripcionRanura(slot, meta);
+            botonAccion(label, slot == 4, () -> {
+                if (!guardar && !existe) {
+                    mostrarAvisoMenu("Esta ranura está vacía.");
+                    return;
+                }
+                cerrarMenu();
+                String method = guardar ? "QuickSaveSlot" : "QuickLoadSlot";
+                try {
+                    UnityPlayer.UnitySendMessage("PaisCoronario_AndroidBootstrap", method, String.valueOf(slot));
+                } catch (Throwable ignored) {}
+            });
+        }
+        botonAccion("↩  Volver", false, () -> {
+            vistaJuego = 0;
+            filaIndice = 0;
+            pintarSeccionMenu();
+        });
     }
 
     private void pintarSeccionMenu() {
@@ -887,36 +1031,55 @@ public class JuegoActivity extends UnityPlayerActivity {
             scrollMenu.scrollTo(0, 0);
         }
 
+        boolean es43 = Estilo.esPantallaCuadrada(this);
+        float tabSp = es43 ? 12.2f : 13.0f;
+        int tabPadH = Estilo.dp(this, es43 ? 11 : 15);
         pestanasMenu.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], 13, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
+            TextView t = Estilo.texto(this, SECCIONES[i], tabSp, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
             t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
-            t.setPadding(Estilo.dp(this, 15), Estilo.dp(this, 7), Estilo.dp(this, 15), Estilo.dp(this, 7));
+            t.setPadding(tabPadH, Estilo.dp(this, 7), tabPadH, Estilo.dp(this, 7));
             t.setBackground(Estilo.pestana(this, i == seccionMenu));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
             tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
-            t.setOnClickListener(v -> { seccionMenu = n; filaIndice = 0; pintarSeccionMenu(); });
+            t.setOnClickListener(v -> { seccionMenu = n; vistaJuego = 0; filaIndice = 0; pintarSeccionMenu(); });
             pestanasMenu.addView(t, tp);
         }
 
         filasMenu.removeAllViews();
         switch (seccionMenu) {
             case 0: // Juego
-                botonAccion("▶  Reanudar partida", true, this::cerrarMenu);
-                int nLogros = Logros.desbloqueados(this).size();
-                botonAccion("🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false,
-                        () -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
-                botonAccion("⌂  Volver al Launcher", false, () -> {
-                    Intent i = new Intent(this, LanzadorActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    startActivity(i);
-                    finish();
-                });
-                botonAccion("✕  Salir del juego", false, () -> {
-                    finishAffinity();
-                    System.exit(0);
-                });
+                if (vistaJuego == 1) {
+                    pintarSelectorRanuras(true);
+                } else if (vistaJuego == 2) {
+                    pintarSelectorRanuras(false);
+                } else {
+                    botonAccion("▶  Reanudar partida", true, this::cerrarMenu);
+                    botonAccion("💾  Guardar partida", false, () -> {
+                        vistaJuego = 1;
+                        filaIndice = 0;
+                        pintarSeccionMenu();
+                    });
+                    botonAccion("📂  Cargar partida", false, () -> {
+                        vistaJuego = 2;
+                        filaIndice = 0;
+                        pintarSeccionMenu();
+                    });
+                    int nLogros = Logros.desbloqueados(this).size();
+                    botonAccion("🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false,
+                            () -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
+                    botonAccion("⌂  Volver al Launcher", false, () -> {
+                        Intent i = new Intent(this, LanzadorActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        startActivity(i);
+                        finish();
+                    });
+                    botonAccion("✕  Salir del juego", false, () -> {
+                        finishAffinity();
+                        System.exit(0);
+                    });
+                }
                 break;
 
             case 1: // Imagen
@@ -1028,6 +1191,8 @@ public class JuegoActivity extends UnityPlayerActivity {
                             public int leer() { return Math.max(0, Math.min(2, Ajustes.touchMode(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setTouchMode(JuegoActivity.this, v); notificarUnity(); }
                         });
+                botonAccion("✋  Editar posición de controles táctiles", false,
+                        () -> startActivityForResult(new Intent(this, EditarTactilActivity.class), REQ_EDIT_TOUCH));
                 filaOpcion("Disposición de botones",
                         new String[] { "Auto", "Xbox", "Nintendo", "PlayStation" },
                         new Valor() {
@@ -1210,8 +1375,11 @@ public class JuegoActivity extends UnityPlayerActivity {
             boolean sel = (i == filaIndice) && esInteractiva(v);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 if (sel) {
-                    int forma = (v instanceof Button) ? Estilo.FORMA_PESTANA : Estilo.FORMA_FILA;
-                    v.setForeground(new Estilo.FormaFocoDrawable(this, forma));
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setColor(Color.TRANSPARENT);
+                    gd.setCornerRadius(Estilo.dp(this, 8));
+                    gd.setStroke(Math.max(2, Estilo.dp(this, 2.2f)), Estilo.CIAN);
+                    v.setForeground(gd);
                 } else {
                     v.setForeground(null);
                 }
