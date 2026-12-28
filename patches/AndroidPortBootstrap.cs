@@ -86,21 +86,14 @@ namespace PaisCoronario.AndroidPort
         }
 
         // DIAGNÓSTICO TEMPORAL: datos de la cámara para investigar el parpadeo de paredes
-        private int _sombrasOriginales = -1;
-
         private void OnGUI()
         {
-            // Prueba: apagar y encender las sombras cada 6 s
-            if (_sombrasOriginales < 0) _sombrasOriginales = (int)QualitySettings.shadows;
-            bool sinSombras = ((int)(Time.realtimeSinceStartup / 6f)) % 2 == 1;
-            QualitySettings.shadows = sinSombras ? ShadowQuality.Disable : (ShadowQuality)_sombrasOriginales;
-
             Camera c = Camera.main;
             if (c == null) return;
             RenderTexture rt = c.targetTexture;
             var style = new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(14, Screen.height / 40) };
             style.normal.textColor = Color.white;
-            string info = (sinSombras ? "SOMBRAS OFF  " : "SOMBRAS ON  ") + c.name + "  fov " + c.fieldOfView.ToString("F1")
+            string info = "[" + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name + "] " + c.name + "  fov " + c.fieldOfView.ToString("F1")
                 + "  near " + c.nearClipPlane.ToString("F2") + "  far " + c.farClipPlane.ToString("F0")
                 + "  z " + c.transform.localPosition.z.ToString("F1")
                 + "\n" + SystemInfo.graphicsDeviceType
@@ -500,6 +493,8 @@ namespace PaisCoronario.AndroidPort
                 if (localDist > 30f) near = Mathf.Max(near, Mathf.Min(150f, localDist * 0.4f));
             }
             if (c.fieldOfView < 15f && c.farClipPlane >= 500f) near = Mathf.Max(near, 10f);
+            // Cámara de salas (fov ~13, near 0.1, far 24): subir near multiplica la precisión
+            else if (!c.orthographic && c.fieldOfView < 15f) near = Mathf.Max(near, 3f);
             c.nearClipPlane = near;
 
             // Si el juego dibuja en una textura con profundidad de 16 bits, subirla a 24
