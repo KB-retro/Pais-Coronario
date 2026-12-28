@@ -103,6 +103,93 @@ public final class LanzadorActivity extends Activity {
         private float crowScaleDp;
         private float nextCrowSec;
 
+        // Ambiente: niebla, ascuas, llovizna, relámpagos y ojo del cuervo gigante
+        private final Paint nieblaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint puntoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lluviaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float[][] ascuas = new float[36][4];  // x, fase, velocidad, tamaño
+        private final float[][] gotas = new float[70][3];   // x, fase, velocidad
+        private final float[] lineas = new float[70 * 4];
+        private float rayoSec = 8f;
+
+        private void iniciarAmbiente() {
+            nieblaPaint.setShader(new RadialGradient(0f, 0f, 1f,
+                    new int[] { Color.argb(70, 170, 190, 200), Color.argb(30, 170, 190, 200), Color.argb(0, 170, 190, 200) },
+                    new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+            lluviaPaint.setColor(Color.argb(45, 190, 210, 230));
+            lluviaPaint.setStrokeWidth(Estilo.dp(getContext(), 1));
+            for (float[] a : ascuas) {
+                a[0] = 0.60f + rng.nextFloat() * 0.38f;
+                a[1] = rng.nextFloat();
+                a[2] = 0.05f + rng.nextFloat() * 0.09f;
+                a[3] = 0.8f + rng.nextFloat() * 1.6f;
+            }
+            for (float[] g : gotas) {
+                g[0] = rng.nextFloat() * 1.1f;
+                g[1] = rng.nextFloat();
+                g[2] = 0.9f + rng.nextFloat() * 0.7f;
+            }
+        }
+
+        private void dibujarAmbiente(Canvas canvas, float t, int vw, int vh,
+                                     float offX, float offY, float drawW, float drawH) {
+            // Niebla baja en dos sentidos
+            for (int i = 0; i < 6; i++) {
+                float v = (i % 2 == 0 ? 0.018f : -0.012f) * (1f + i * 0.12f);
+                float p = (i / 6f + t * v) % 1f;
+                if (p < 0f) p += 1f;
+                canvas.save();
+                canvas.translate((p * 1.6f - 0.3f) * vw,
+                        offY + drawH * ((esCuadrado ? 0.73f : 0.69f) + 0.035f * (i % 3)));
+                canvas.scale(vw * 0.28f, vh * 0.09f);
+                canvas.drawCircle(0f, 0f, 1f, nieblaPaint);
+                canvas.restore();
+            }
+
+            // Ojo del cuervo gigante: latido lento
+            float ojoX = offX + drawW * 0.822f;
+            float ojoY = offY + drawH * (esCuadrado ? 0.425f : 0.294f);
+            float latido = (float) Math.pow(0.5 + 0.5 * Math.sin(t * 0.9), 3);
+            for (int k = 3; k >= 1; k--) {
+                puntoPaint.setColor(Color.argb(Math.round(latido * 110f / k), 255, 214, 120));
+                canvas.drawCircle(ojoX, ojoY, drawW * 0.006f * k, puntoPaint);
+            }
+
+            // Ascuas que suben junto a la valla
+            float unidad = Estilo.dp(getContext(), 1);
+            for (float[] a : ascuas) {
+                float p = (a[1] + t * a[2]) % 1f;
+                float x = offX + drawW * a[0] + (float) Math.sin(t * 1.7f + a[1] * 20f) * unidad * 9f;
+                float y = offY + drawH * (0.92f - p * 0.55f);
+                int alfa = Math.round(210f * (float) Math.sin(Math.PI * p));
+                puntoPaint.setColor(Color.argb(Math.max(0, alfa), 255, 150, 50));
+                canvas.drawCircle(x, y, a[3] * unidad, puntoPaint);
+            }
+
+            // Llovizna
+            for (int i = 0; i < gotas.length; i++) {
+                float[] g = gotas[i];
+                float p = (g[1] + t * g[2]) % 1f;
+                float x = (g[0] - p * 0.08f) * vw;
+                float y = p * vh * 1.05f - vh * 0.05f;
+                lineas[i * 4] = x;
+                lineas[i * 4 + 1] = y;
+                lineas[i * 4 + 2] = x - vw * 0.004f;
+                lineas[i * 4 + 3] = y + vh * 0.035f;
+            }
+            canvas.drawLines(lineas, lluviaPaint);
+
+            // Relámpago suave cada 14-28 s (un solo destello)
+            float d = t - rayoSec;
+            if (d >= 0f) {
+                if (d < 0.5f) {
+                    canvas.drawColor(Color.argb(Math.round(55f * (1f - d / 0.5f)), 190, 205, 240));
+                } else {
+                    rayoSec = t + 14f + rng.nextFloat() * 14f;
+                }
+            }
+        }
+
         FondoVivoView(android.content.Context c, boolean esCuadrado) {
             super(c);
             this.esCuadrado = esCuadrado;
@@ -123,6 +210,7 @@ public final class LanzadorActivity extends Activity {
                 };
             }
             cuervoPaint.setStyle(Paint.Style.FILL);
+            iniciarAmbiente();
             setClickable(false);
             setFocusable(false);
             inicioMs = SystemClock.uptimeMillis();
@@ -157,6 +245,8 @@ public final class LanzadorActivity extends Activity {
             float drawH = srcH * scale;
             float offX = (vw - drawW) * 0.5f;
             float offY = (vh - drawH) * 0.5f;
+
+            dibujarAmbiente(canvas, t, vw, vh, offX, offY, drawW, drawH);
 
             // 1) Parpadeo suave en lámparas de fuego y respiración sutil en linterna
             for (int i = 0; i < luces.length; i++) {
