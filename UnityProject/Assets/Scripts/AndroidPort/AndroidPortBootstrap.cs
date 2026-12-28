@@ -15,12 +15,14 @@ namespace PaisCoronario.AndroidPort
         private static AndroidPortBootstrap _instance;
         private int _lastWidth;
         private int _lastHeight;
+        private Camera _mainCam;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Init()
         {
             ApplyInvariantCulture();
             Input.simulateMouseWithTouches = false;
+            RefreshCachedPrefs();
             ApplyFrameRate();
 
             if (_instance == null)
@@ -31,6 +33,11 @@ namespace PaisCoronario.AndroidPort
                 go.AddComponent<CrowCountryTouchControls>();
                 go.AddComponent<CrowCountryCheats>();
             }
+        }
+
+        private void Awake()
+        {
+            useGUILayout = false;
         }
 
         private void OnEnable()
@@ -49,8 +56,10 @@ namespace PaisCoronario.AndroidPort
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             ApplyInvariantCulture();
+            RefreshCachedPrefs();
             ApplyFrameRate();
             Input.simulateMouseWithTouches = false;
+            _mainCam = null;
             AttachPostFXToCameras();
             ApplyNativeFilterSettings();
             ApplyResponsiveAspect();
@@ -59,8 +68,9 @@ namespace PaisCoronario.AndroidPort
             CacheGameplayFilterFromAssets();
             CheckPendingSidecarRestore(scene);
             _barrasAjustadas.Clear();
-            _nextBarFix = 0f;
-            _nextShaderCheck = Time.realtimeSinceStartup + 1.0f;
+            _barChecksLeft = 2;
+            _nextBarFix = Time.realtimeSinceStartup + 0.15f;
+            _nextShaderCheck = Time.realtimeSinceStartup + 0.12f;
             _nextControlModeCheck = Time.realtimeSinceStartup + 0.25f;
         }
 
@@ -78,11 +88,10 @@ namespace PaisCoronario.AndroidPort
                 AttachPostFXToCameras();
                 ApplyNativeFilterSettings();
                 ApplyResponsiveAspect();
-                RebindUnsupportedShaders();
             }
             if (Time.realtimeSinceStartup >= _nextControlModeCheck)
             {
-                _nextControlModeCheck = Time.realtimeSinceStartup + 0.5f;
+                _nextControlModeCheck = Time.realtimeSinceStartup + 2.0f;
                 EnforceControllerMode();
             }
         }
@@ -92,13 +101,14 @@ namespace PaisCoronario.AndroidPort
         private float _tapaHasta = -1f;
 
         private bool _verFps;
-        private float _nextFpsPref;
         private float _fpsInicio;
         private int _fpsFotogramas;
         private int _fps;
         private GUIStyle _fpsStyle;
         private int _fpsStyleFontSize;
         private float _nextBarFix;
+        private int _barChecksLeft = 2;
+        private readonly Vector3[] _barCorners = new Vector3[4];
         private readonly HashSet<int> _barrasAjustadas = new HashSet<int>();
 
         private void Start()
@@ -108,12 +118,9 @@ namespace PaisCoronario.AndroidPort
 
         private void ActualizarFps()
         {
+            _verFps = _cachedFpsCounter;
+            if (!_verFps) return;
             float ahora = Time.realtimeSinceStartup;
-            if (ahora >= _nextFpsPref)
-            {
-                _nextFpsPref = ahora + 1f;
-                _verFps = ReadLauncherBool("PC_FpsCounter", false);
-            }
             _fpsFotogramas++;
             if (ahora - _fpsInicio >= 0.5f)
             {
@@ -125,6 +132,7 @@ namespace PaisCoronario.AndroidPort
 
         private void OnGUI()
         {
+            if (Event.current.type != EventType.Repaint) return;
             if (Time.realtimeSinceStartup < _tapaHasta)
             {
                 GUI.depth = -1000;
@@ -148,12 +156,20 @@ namespace PaisCoronario.AndroidPort
         // debajo: las barras anchas y bajas que acaban en ese borde se alargan hasta abajo.
         private void AjustarBarrasInferiores()
         {
-            if (Time.realtimeSinceStartup < _nextBarFix) return;
-            _nextBarFix = Time.realtimeSinceStartup + 0.5f;
+            float ahora = Time.realtimeSinceStartup;
+            if (ahora < _nextBarFix) return;
+            if (_barChecksLeft > 0)
+            {
+                _barChecksLeft--;
+                _nextBarFix = ahora + (_barChecksLeft > 0 ? 0.65f : 2.5f);
+            }
+            else
+            {
+                _nextBarFix = ahora + 2.5f;
+            }
             if ((float)Screen.width / Mathf.Max(1, Screen.height) > 1.5f) return;
-            if (ReadLauncherInt("PC_AspectMode", 0) != 0) return;
+            if (_cachedAspectMode != 0) return;
 
-            var esquinas = new Vector3[4];
             foreach (CanvasRenderer r in FindObjectsOfType<CanvasRenderer>())
             {
                 var rt = r.transform as RectTransform;
@@ -164,9 +180,9 @@ namespace PaisCoronario.AndroidPort
                 if (raiz.renderMode == RenderMode.WorldSpace) continue;
                 Camera cam = raiz.renderMode == RenderMode.ScreenSpaceOverlay ? null : raiz.worldCamera;
 
-                rt.GetWorldCorners(esquinas);
-                Vector2 abajo = RectTransformUtility.WorldToScreenPoint(cam, esquinas[0]);
-                Vector2 arriba = RectTransformUtility.WorldToScreenPoint(cam, esquinas[2]);
+                rt.GetWorldCorners(_barCorners);
+                Vector2 abajo = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[0]);
+                Vector2 arriba = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[2]);
                 float ancho = arriba.x - abajo.x;
                 float alto = arriba.y - abajo.y;
                 float hueco = abajo.y / Screen.height;
@@ -181,7 +197,11 @@ namespace PaisCoronario.AndroidPort
 
         private void LateUpdate()
         {
-            AdjustCameraNearClipForGles(Camera.main);
+            if (_mainCam == null || !_mainCam.isActiveAndEnabled)
+            {
+                _mainCam = Camera.main;
+            }
+            AdjustCameraNearClipForGles(_mainCam);
             AjustarBarrasInferiores();
             ActualizarFps();
         }
@@ -193,9 +213,36 @@ namespace PaisCoronario.AndroidPort
         private static MethodInfo _pmFindFsmBoolMethod;
         private static FieldInfo _kocIsKeyboardField;
         private static AndroidJavaClass _juegoActivityCls;
+        private static object _fsmCtrlConsole;
+        private static object _fsmCtrlMode;
+        private static object _fsmCombatBool;
+        private static object _fsmSrBool;
+        private static PropertyInfo _fsmIntValProp;
+        private static PropertyInfo _fsmBoolValProp;
+        private static bool _fsmVarsCached;
 #endif
         private static bool _combatControlsClassic;
         private static bool _shootReloadSwapped;
+
+        private static Dictionary<string, string> _cachedProps;
+        private static bool _propsLoaded;
+        private static string _propsPath;
+        private static int _cachedTargetControlMode = -1;
+        private static int _cachedAspectMode;
+        private static bool _cachedFpsCounter;
+
+        public static void InvalidateLauncherPropsCache()
+        {
+            _propsLoaded = false;
+            _cachedProps = null;
+            _cachedTargetControlMode = -1;
+        }
+
+        private static void RefreshCachedPrefs()
+        {
+            _cachedAspectMode = ReadLauncherInt("PC_AspectMode", 0);
+            _cachedFpsCounter = ReadLauncherBool("PC_FpsCounter", false);
+        }
 
         public static bool GetCombatControlsClassic() => _combatControlsClassic;
         public static bool GetShootReloadSwapped() => _shootReloadSwapped;
@@ -205,11 +252,12 @@ namespace PaisCoronario.AndroidPort
         /// All values are &gt; 0 so EveryScenePrefab's Forced Console? check deactivates its override loop.</summary>
         public static int GetTargetControlMode()
         {
+            if (_cachedTargetControlMode >= 0) return _cachedTargetControlMode;
 #if UNITY_ANDROID && !UNITY_EDITOR
             int pref = ReadLauncherInt("PC_PadLayout", 0);
-            if (pref == 1) return 2; // Xbox
-            if (pref == 2) return 4; // Nintendo
-            if (pref == 3) return 1; // PlayStation
+            if (pref == 1) { _cachedTargetControlMode = 2; return 2; } // Xbox
+            if (pref == 2) { _cachedTargetControlMode = 4; return 4; } // Nintendo
+            if (pref == 3) { _cachedTargetControlMode = 1; return 1; } // PlayStation
             try
             {
                 if (_juegoActivityCls == null)
@@ -217,27 +265,27 @@ namespace PaisCoronario.AndroidPort
                     _juegoActivityCls = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
                 }
                 int autoMode = _juegoActivityCls.GetStatic<int>("padLayoutAuto");
-                if (autoMode == 0) return 1;
-                if (autoMode == 1 || autoMode == 2 || autoMode == 4) return autoMode;
+                if (autoMode == 0) { _cachedTargetControlMode = 1; return 1; }
+                if (autoMode == 1 || autoMode == 2 || autoMode == 4)
+                {
+                    _cachedTargetControlMode = autoMode;
+                    return autoMode;
+                }
             }
             catch (Exception) { }
 #endif
-            return 2; // Default Xbox ABXY
+            _cachedTargetControlMode = 2; // Default Xbox ABXY
+            return 2;
         }
 
-        private static void SetFsmIntIfNeeded(object globals, string varName, int target)
+        private static void SetCachedFsmIntIfNeeded(object fsmInt, int target)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            object fsmInt = _pmFindFsmIntMethod.Invoke(globals, new object[] { varName });
-            if (fsmInt == null) return;
-            PropertyInfo valProp = fsmInt.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
-            if (valProp != null && valProp.CanRead && valProp.CanWrite)
+            if (fsmInt == null || _fsmIntValProp == null) return;
+            int cur = (int)_fsmIntValProp.GetValue(fsmInt, null);
+            if (cur != target)
             {
-                int cur = Convert.ToInt32(valProp.GetValue(fsmInt, null));
-                if (cur != target)
-                {
-                    valProp.SetValue(fsmInt, target, null);
-                }
+                _fsmIntValProp.SetValue(fsmInt, target, null);
             }
 #endif
         }
@@ -291,26 +339,40 @@ namespace PaisCoronario.AndroidPort
                     object globals = _pmGlobalVarsProp.GetValue(null, null);
                     if (globals != null)
                     {
+                        if (!_fsmVarsCached)
+                        {
+                            _fsmCtrlConsole = _pmFindFsmIntMethod.Invoke(globals, new object[] { "Control Mode Console" });
+                            _fsmCtrlMode = _pmFindFsmIntMethod.Invoke(globals, new object[] { "Control Mode" });
+                            if (_fsmCtrlConsole != null)
+                                _fsmIntValProp = _fsmCtrlConsole.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                            else if (_fsmCtrlMode != null)
+                                _fsmIntValProp = _fsmCtrlMode.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+
+                            if (_pmFindFsmBoolMethod != null)
+                            {
+                                _fsmCombatBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSCombatControls" });
+                                _fsmSrBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSShootReload" });
+                                if (_fsmCombatBool != null)
+                                    _fsmBoolValProp = _fsmCombatBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                                else if (_fsmSrBool != null)
+                                    _fsmBoolValProp = _fsmSrBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                            }
+                            if (_fsmCtrlConsole != null || _fsmCtrlMode != null)
+                            {
+                                _fsmVarsCached = true;
+                            }
+                        }
+
                         int target = GetTargetControlMode();
                         // Write Control Mode Console (> 0) first so EveryScenePrefab's Forced Console?
                         // transitions to Set to Forced -> Deactivate instead of resetting Control Mode to Xbox (2).
-                        SetFsmIntIfNeeded(globals, "Control Mode Console", target);
-                        SetFsmIntIfNeeded(globals, "Control Mode", target);
+                        SetCachedFsmIntIfNeeded(_fsmCtrlConsole, target);
+                        SetCachedFsmIntIfNeeded(_fsmCtrlMode, target);
 
-                        if (_pmFindFsmBoolMethod != null)
+                        if (_fsmBoolValProp != null)
                         {
-                            object combatBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSCombatControls" });
-                            if (combatBool != null)
-                            {
-                                PropertyInfo vp = combatBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
-                                if (vp != null && vp.CanRead) _combatControlsClassic = Convert.ToBoolean(vp.GetValue(combatBool, null));
-                            }
-                            object srBool = _pmFindFsmBoolMethod.Invoke(globals, new object[] { "SETTINGSShootReload" });
-                            if (srBool != null)
-                            {
-                                PropertyInfo vp = srBool.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
-                                if (vp != null && vp.CanRead) _shootReloadSwapped = Convert.ToBoolean(vp.GetValue(srBool, null));
-                            }
+                            if (_fsmCombatBool != null) _combatControlsClassic = (bool)_fsmBoolValProp.GetValue(_fsmCombatBool, null);
+                            if (_fsmSrBool != null) _shootReloadSwapped = (bool)_fsmBoolValProp.GetValue(_fsmSrBool, null);
                         }
                     }
                 }
@@ -321,6 +383,8 @@ namespace PaisCoronario.AndroidPort
 
         public void ReloadLauncherPrefs(string _)
         {
+            InvalidateLauncherPropsCache();
+            RefreshCachedPrefs();
             ApplyFrameRate();
             AttachPostFXToCameras();
             ApplyNativeFilterSettings();
@@ -450,34 +514,42 @@ namespace PaisCoronario.AndroidPort
 
         private static Dictionary<string, string> ReadLauncherProps()
         {
+            if (_propsLoaded) return _cachedProps;
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
-                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (var filesDir = activity.Call<AndroidJavaObject>("getFilesDir"))
+                if (string.IsNullOrEmpty(_propsPath))
                 {
-                    string path = Path.Combine(filesDir.Call<string>("getAbsolutePath"), "pais_coronario_prefs.properties");
-                    if (File.Exists(path))
+                    using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                    using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                    using (var filesDir = activity.Call<AndroidJavaObject>("getFilesDir"))
                     {
-                        var dict = new Dictionary<string, string>(StringComparer.Ordinal);
-                        string[] lines = File.ReadAllLines(path);
-                        for (int i = 0; i < lines.Length; i++)
-                        {
-                            string line = lines[i];
-                            if (string.IsNullOrEmpty(line)) continue;
-                            int eq = line.IndexOf('=');
-                            if (eq > 0)
-                            {
-                                dict[line.Substring(0, eq)] = line.Substring(eq + 1);
-                            }
-                        }
-                        return dict;
+                        _propsPath = Path.Combine(filesDir.Call<string>("getAbsolutePath"), "pais_coronario_prefs.properties");
                     }
+                }
+                if (!string.IsNullOrEmpty(_propsPath) && File.Exists(_propsPath))
+                {
+                    var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+                    string[] lines = File.ReadAllLines(_propsPath);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string line = lines[i];
+                        if (string.IsNullOrEmpty(line)) continue;
+                        int eq = line.IndexOf('=');
+                        if (eq > 0)
+                        {
+                            dict[line.Substring(0, eq)] = line.Substring(eq + 1);
+                        }
+                    }
+                    _cachedProps = dict;
+                    _propsLoaded = true;
+                    return dict;
                 }
             }
             catch (Exception) { }
 #endif
+            _propsLoaded = true;
+            _cachedProps = null;
             return null;
         }
 

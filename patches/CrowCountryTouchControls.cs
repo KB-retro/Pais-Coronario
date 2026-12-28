@@ -262,15 +262,36 @@ namespace PaisCoronario.AndroidPort
         private object _customController;
         private MethodInfo _setAxisValueMethod;
         private MethodInfo _setButtonValueMethod;
+        private Action<int, float> _setAxisVoid;
+        private Func<int, float, bool> _setAxisBool;
+        private Action<int, bool> _setButtonVoid;
+        private Func<int, bool, bool> _setButtonBool;
+        private readonly object[] _invokeArgs2 = new object[2];
+        private bool[] _btnSeen;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidJavaClass _juegoActivityClass;
+        private IntPtr _clsGlobalRef = IntPtr.Zero;
+        private IntPtr _fidPadActivo = IntPtr.Zero;
+        private IntPtr _fidPadButtons = IntPtr.Zero;
+        private IntPtr _midConsumeLatch = IntPtr.Zero;
+        private IntPtr _fidPadLX = IntPtr.Zero;
+        private IntPtr _fidPadLY = IntPtr.Zero;
+        private IntPtr _fidPadRX = IntPtr.Zero;
+        private IntPtr _fidPadRY = IntPtr.Zero;
+        private IntPtr _fidPadHatX = IntPtr.Zero;
+        private IntPtr _fidPadHatY = IntPtr.Zero;
+        private IntPtr _fidPadL2 = IntPtr.Zero;
+        private IntPtr _fidPadR2 = IntPtr.Zero;
+        private bool _jniRawReady;
+        private static readonly jvalue[] EmptyJValues = new jvalue[0];
 #endif
 
         public Vector2 StickValue => _stickValue;
 
         private void Awake()
         {
+            useGUILayout = false;
             RefreshPrefs();
             InitJavaBridge();
             InitButtons();
@@ -305,6 +326,12 @@ namespace PaisCoronario.AndroidPort
             DestroyTex(ref _shootTex);
             DestroyTex(ref _lanternTex);
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (_clsGlobalRef != IntPtr.Zero)
+            {
+                AndroidJNI.DeleteGlobalRef(_clsGlobalRef);
+                _clsGlobalRef = IntPtr.Zero;
+            }
+            _jniRawReady = false;
             if (_juegoActivityClass != null)
             {
                 _juegoActivityClass.Dispose();
@@ -359,6 +386,7 @@ namespace PaisCoronario.AndroidPort
                 new TouchBtn { Id = "pause_menu", Label = "PAU",  ActionId = 5,  SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 0,  FingerId = -1 },
                 new TouchBtn { Id = "pause_menu", Label = "MENU", ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
             };
+            _btnSeen = new bool[_buttons.Length];
         }
 
         private static Vector2 MapToSafeArea(float nx, float ny, float sx, float sy, float sw, float sh)
@@ -476,10 +504,39 @@ namespace PaisCoronario.AndroidPort
             try
             {
                 _juegoActivityClass = new AndroidJavaClass("es.kbretro.paiscoronario.JuegoActivity");
+                IntPtr rawCls = _juegoActivityClass.GetRawClass();
+                if (rawCls != IntPtr.Zero)
+                {
+                    _clsGlobalRef = AndroidJNI.NewGlobalRef(rawCls);
+                    _fidPadActivo = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padActivo", "Z");
+                    _fidPadButtons = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padButtons", "I");
+                    _midConsumeLatch = AndroidJNI.GetStaticMethodID(_clsGlobalRef, "consumePadDownLatch", "()I");
+                    _fidPadLX = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padLX", "F");
+                    _fidPadLY = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padLY", "F");
+                    _fidPadRX = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padRX", "F");
+                    _fidPadRY = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padRY", "F");
+                    _fidPadHatX = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padHatX", "F");
+                    _fidPadHatY = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padHatY", "F");
+                    _fidPadL2 = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padL2", "F");
+                    _fidPadR2 = AndroidJNI.GetStaticFieldID(_clsGlobalRef, "padR2", "F");
+                    _jniRawReady = _clsGlobalRef != IntPtr.Zero
+                        && _fidPadActivo != IntPtr.Zero
+                        && _fidPadButtons != IntPtr.Zero
+                        && _midConsumeLatch != IntPtr.Zero
+                        && _fidPadLX != IntPtr.Zero
+                        && _fidPadLY != IntPtr.Zero
+                        && _fidPadRX != IntPtr.Zero
+                        && _fidPadRY != IntPtr.Zero
+                        && _fidPadHatX != IntPtr.Zero
+                        && _fidPadHatY != IntPtr.Zero
+                        && _fidPadL2 != IntPtr.Zero
+                        && _fidPadR2 != IntPtr.Zero;
+                }
             }
             catch (Exception)
             {
                 _juegoActivityClass = null;
+                _jniRawReady = false;
             }
 #endif
         }
@@ -600,6 +657,32 @@ namespace PaisCoronario.AndroidPort
             {
                 _setAxisValueMethod = ccType.GetMethod("SetAxisValue", new[] { typeof(int), typeof(float) });
                 _setButtonValueMethod = ccType.GetMethod("SetButtonValue", new[] { typeof(int), typeof(bool) });
+                _setAxisVoid = null;
+                _setAxisBool = null;
+                _setButtonVoid = null;
+                _setButtonBool = null;
+                if (_setAxisValueMethod != null)
+                {
+                    try
+                    {
+                        if (_setAxisValueMethod.ReturnType == typeof(bool))
+                            _setAxisBool = (Func<int, float, bool>)Delegate.CreateDelegate(typeof(Func<int, float, bool>), _customController, _setAxisValueMethod);
+                        else if (_setAxisValueMethod.ReturnType == typeof(void))
+                            _setAxisVoid = (Action<int, float>)Delegate.CreateDelegate(typeof(Action<int, float>), _customController, _setAxisValueMethod);
+                    }
+                    catch (Exception) { }
+                }
+                if (_setButtonValueMethod != null)
+                {
+                    try
+                    {
+                        if (_setButtonValueMethod.ReturnType == typeof(bool))
+                            _setButtonBool = (Func<int, bool, bool>)Delegate.CreateDelegate(typeof(Func<int, bool, bool>), _customController, _setButtonValueMethod);
+                        else if (_setButtonValueMethod.ReturnType == typeof(void))
+                            _setButtonVoid = (Action<int, bool>)Delegate.CreateDelegate(typeof(Action<int, bool>), _customController, _setButtonValueMethod);
+                    }
+                    catch (Exception) { }
+                }
             }
 
             EnsureGamepadAssignedAndNoKeyboard(player, controllers);
@@ -710,21 +793,45 @@ namespace PaisCoronario.AndroidPort
             bool pPadActivo = false;
             float pLX = 0f, pLY = 0f, pRX = 0f, pRY = 0f, pHX = 0f, pHY = 0f, pL2 = 0f, pR2 = 0f;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (_juegoActivityClass != null)
+            if (_jniRawReady)
+            {
+                try
+                {
+                    pPadActivo = AndroidJNI.GetStaticBooleanField(_clsGlobalRef, _fidPadActivo);
+                    pButtons = AndroidJNI.GetStaticIntField(_clsGlobalRef, _fidPadButtons);
+                    pLatch = AndroidJNI.CallStaticIntMethod(_clsGlobalRef, _midConsumeLatch, EmptyJValues);
+                    if (pPadActivo)
+                    {
+                        pLX = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadLX);
+                        pLY = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadLY);
+                        pRX = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadRX);
+                        pRY = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadRY);
+                        pHX = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadHatX);
+                        pHY = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadHatY);
+                        pL2 = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadL2);
+                        pR2 = AndroidJNI.GetStaticFloatField(_clsGlobalRef, _fidPadR2);
+                    }
+                }
+                catch (Exception) { }
+            }
+            else if (_juegoActivityClass != null)
             {
                 try
                 {
                     pPadActivo = _juegoActivityClass.GetStatic<bool>("padActivo");
                     pButtons = _juegoActivityClass.GetStatic<int>("padButtons");
                     pLatch = _juegoActivityClass.CallStatic<int>("consumePadDownLatch");
-                    pLX = _juegoActivityClass.GetStatic<float>("padLX");
-                    pLY = _juegoActivityClass.GetStatic<float>("padLY");
-                    pRX = _juegoActivityClass.GetStatic<float>("padRX");
-                    pRY = _juegoActivityClass.GetStatic<float>("padRY");
-                    pHX = _juegoActivityClass.GetStatic<float>("padHatX");
-                    pHY = _juegoActivityClass.GetStatic<float>("padHatY");
-                    pL2 = _juegoActivityClass.GetStatic<float>("padL2");
-                    pR2 = _juegoActivityClass.GetStatic<float>("padR2");
+                    if (pPadActivo)
+                    {
+                        pLX = _juegoActivityClass.GetStatic<float>("padLX");
+                        pLY = _juegoActivityClass.GetStatic<float>("padLY");
+                        pRX = _juegoActivityClass.GetStatic<float>("padRX");
+                        pRY = _juegoActivityClass.GetStatic<float>("padRY");
+                        pHX = _juegoActivityClass.GetStatic<float>("padHatX");
+                        pHY = _juegoActivityClass.GetStatic<float>("padHatY");
+                        pL2 = _juegoActivityClass.GetStatic<float>("padL2");
+                        pR2 = _juegoActivityClass.GetStatic<float>("padR2");
+                    }
                 }
                 catch (Exception) { }
             }
@@ -852,20 +959,52 @@ namespace PaisCoronario.AndroidPort
 
             try
             {
-                if (_setAxisValueMethod != null)
+                if (_setAxisBool != null)
                 {
                     for (int i = 0; i < _frameAxes.Length; i++)
                     {
-                        _setAxisValueMethod.Invoke(_customController, new object[] { i, _frameAxes[i] });
+                        _setAxisBool(i, _frameAxes[i]);
+                    }
+                }
+                else if (_setAxisVoid != null)
+                {
+                    for (int i = 0; i < _frameAxes.Length; i++)
+                    {
+                        _setAxisVoid(i, _frameAxes[i]);
+                    }
+                }
+                else if (_setAxisValueMethod != null)
+                {
+                    for (int i = 0; i < _frameAxes.Length; i++)
+                    {
+                        _invokeArgs2[0] = i;
+                        _invokeArgs2[1] = _frameAxes[i];
+                        _setAxisValueMethod.Invoke(_customController, _invokeArgs2);
                     }
                 }
 
-                if (_setButtonValueMethod != null)
+                if (_setButtonBool != null)
+                {
+                    for (int i = 0; i < _frameButtons.Length; i++)
+                    {
+                        _setButtonBool(i, _frameButtons[i]);
+                    }
+                }
+                else if (_setButtonVoid != null)
+                {
+                    for (int i = 0; i < _frameButtons.Length; i++)
+                    {
+                        _setButtonVoid(i, _frameButtons[i]);
+                    }
+                }
+                else if (_setButtonValueMethod != null)
                 {
                     // Button indices match RewiredAndroidSceneProcessor.ButtonActionIds
                     for (int i = 0; i < _frameButtons.Length; i++)
                     {
-                        _setButtonValueMethod.Invoke(_customController, new object[] { i, _frameButtons[i] });
+                        _invokeArgs2[0] = i;
+                        _invokeArgs2[1] = _frameButtons[i];
+                        _setButtonValueMethod.Invoke(_customController, _invokeArgs2);
                     }
                 }
             }
@@ -932,7 +1071,7 @@ namespace PaisCoronario.AndroidPort
 
             if (Time.unscaledTime >= _nextJoystickPollTime)
             {
-                _nextJoystickPollTime = Time.unscaledTime + 0.5f;
+                _nextJoystickPollTime = Time.unscaledTime + 3.0f;
                 EnsureGamepadAssignedAndNoKeyboard();
                 RefreshGamepadPresence();
             }
@@ -1021,7 +1160,7 @@ namespace PaisCoronario.AndroidPort
             bool stickSeen = false;
             bool camSeen = false;
             bool camMovedThisFrame = false;
-            var btnSeen = new bool[_buttons.Length];
+            Array.Clear(_btnSeen, 0, _btnSeen.Length);
             bool openQuickMenu = false;
 
             for (int t = 0; t < Input.touchCount; t++)
@@ -1038,7 +1177,7 @@ namespace PaisCoronario.AndroidPort
                         {
                             _buttons[i].FingerId = touch.fingerId;
                             _buttons[i].Held = true;
-                            btnSeen[i] = true;
+                            _btnSeen[i] = true;
                             claimed = true;
                             if (!_buttons[i].WasHeld)
                             {
@@ -1091,7 +1230,7 @@ namespace PaisCoronario.AndroidPort
                     {
                         if (_buttons[i].FingerId == touch.fingerId)
                         {
-                            btnSeen[i] = true;
+                            _btnSeen[i] = true;
                             _buttons[i].Held = true;
                         }
                     }
@@ -1118,7 +1257,7 @@ namespace PaisCoronario.AndroidPort
 
             for (int i = 0; i < _buttons.Length; i++)
             {
-                if (!btnSeen[i])
+                if (!_btnSeen[i])
                 {
                     _buttons[i].FingerId = -1;
                     _buttons[i].Held = false;
@@ -1256,7 +1395,7 @@ namespace PaisCoronario.AndroidPort
 
         private void OnGUI()
         {
-            if (!_touchVisible) return;
+            if (!_touchVisible || Event.current.type != EventType.Repaint) return;
             EnsureGuiResources();
 
             float w = Screen.width;
