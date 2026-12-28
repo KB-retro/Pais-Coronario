@@ -193,6 +193,7 @@ public final class OpcionesActivity extends Activity {
                 fila("Frecuencia objetivo",
                         new String[] { "30 FPS", "60 FPS", "120 FPS" },
                         new PrefValor(c, PrefValor.FPS));
+                fila("Contador de FPS", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.FPS_COUNTER));
                 fila("Escala de resolución",
                         new String[] { "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)" },
                         new PrefValor(c, PrefValor.RES_SCALE));
@@ -345,6 +346,7 @@ public final class OpcionesActivity extends Activity {
         static final int NATIVE_FILTER = 16;
         static final int PAD_LAYOUT = 17;
         static final int VIBRATE = 18;
+        static final int FPS_COUNTER = 19;
         private final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -357,6 +359,7 @@ public final class OpcionesActivity extends Activity {
 
         @Override public int leer() {
             switch (tipo) {
+                case FPS_COUNTER: return Ajustes.fpsCounter(c) ? 1 : 0;
                 case MUSICA: return Ajustes.musicaLanzador(c) ? 1 : 0;
                 case ASPECT: return Math.max(0, Math.min(2, Ajustes.aspectMode(c)));
                 case FPS: {
@@ -386,6 +389,9 @@ public final class OpcionesActivity extends Activity {
 
         @Override public void poner(int v) {
             switch (tipo) {
+                case FPS_COUNTER:
+                    Ajustes.setFpsCounter(c, v == 1);
+                    break;
                 case MUSICA:
                     Ajustes.setMusicaLanzador(c, v == 1);
                     MusicaLanzador.actualizar(c);
@@ -527,6 +533,7 @@ public final class OpcionesActivity extends Activity {
                 case 1:
                     e.remove(Ajustes.K_ASPECT)
                      .remove(Ajustes.K_TARGET_FPS)
+                     .remove(Ajustes.K_FPS_COUNTER)
                      .remove(Ajustes.K_RES_SCALE)
                      .remove(Ajustes.K_UPSCALER)
                      .remove(Ajustes.K_SHARPNESS)

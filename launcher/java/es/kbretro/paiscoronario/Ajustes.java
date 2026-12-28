@@ -39,6 +39,7 @@ final class Ajustes {
     static final String K_CHEAT_UNLOCK  = "PC_Cheat_UnlockAll";    // true/false
     static final String K_CHEAT_SPEED   = "PC_Cheat_Speed";        // 0..5 (2=1.0x)
     static final String K_DATA_READY    = "PC_DataReady";       // true cuando se verificó Crow Country_Data
+    static final String K_FPS_COUNTER   = "PC_FpsCounter";      // true/false
     static final String K_MUSICA        = "PC_MusicaLanzador";  // true/false
     static final String K_SAF_URI       = "PC_SafTreeUri";      // URI del .zip o carpeta importada
     static final String K_DATA_SOURCE   = "PC_DataSource";      // "", "zip", "dir"
@@ -147,6 +148,7 @@ final class Ajustes {
         sb.append(K_CHEAT_UNLOCK).append('=').append(cheatUnlock(c)).append('\n');
         sb.append(K_CHEAT_SPEED).append('=').append(cheatSpeed(c)).append('\n');
         sb.append(K_DATA_READY).append('=').append(dataReady(c)).append('\n');
+        sb.append(K_FPS_COUNTER).append('=').append(fpsCounter(c)).append('\n');
         sb.append(K_MUSICA).append('=').append(musicaLanzador(c)).append('\n');
         sb.append(K_DATA_SOURCE).append('=').append(sanitizarLinea(dataSource(c))).append('\n');
         sb.append(K_OBB_ID).append('=').append(sanitizarLinea(obbId(c))).append('\n');
@@ -234,6 +236,9 @@ final class Ajustes {
 
     static boolean dataReady(Context c) { return prefs(c).getBoolean(K_DATA_READY, false); }
     static void setDataReady(Context c, boolean v) { prefs(c).edit().putBoolean(K_DATA_READY, v).apply(); sincronizarArchivo(c); }
+
+    static boolean fpsCounter(Context c) { return prefs(c).getBoolean(K_FPS_COUNTER, false); }
+    static void setFpsCounter(Context c, boolean v) { prefs(c).edit().putBoolean(K_FPS_COUNTER, v).apply(); sincronizarArchivo(c); }
 
     static boolean musicaLanzador(Context c) { return prefs(c).getBoolean(K_MUSICA, true); }
     static void setMusicaLanzador(Context c, boolean v) { prefs(c).edit().putBoolean(K_MUSICA, v).apply(); sincronizarArchivo(c); }
