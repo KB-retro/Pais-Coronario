@@ -477,6 +477,16 @@ namespace PaisCoronario.AndroidPort
             }
             if (c.fieldOfView < 15f && c.farClipPlane >= 500f) near = Mathf.Max(near, 10f);
             c.nearClipPlane = near;
+
+            // Si el juego dibuja en una textura con profundidad de 16 bits, subirla a 24
+            RenderTexture rt = c.targetTexture;
+            if (rt != null && rt.depth > 0 && rt.depth < 24)
+            {
+                Debug.Log("[PaisCoronario] RT " + rt.name + " profundidad " + rt.depth + " -> 24");
+                rt.Release();
+                rt.depth = 24;
+                rt.Create();
+            }
         }
 
         public static void ApplyResponsiveAspect()
