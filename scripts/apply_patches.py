@@ -247,7 +247,7 @@ def main():
                 (
                     r"\1\n"
                     "\t\t\t// PAIS_CORONARIO_SAFE_NEAR_CLIP\n"
-                    "\t\t\tif (camera != null && !camera.orthographic && camera.transform.parent != null && Mathf.Abs(camera.transform.localPosition.z) > 100f)\n"
+                    "\t\t\tif (camera != null && !camera.orthographic && camera.transform.parent != null && Mathf.Abs(camera.transform.localPosition.z) > 30f)\n"
                     "\t\t\t{\n"
                     "\t\t\t\tfloat safeNear = Mathf.Min(150f, Mathf.Abs(camera.transform.localPosition.z) * 0.4f);\n"
                     "\t\t\t\tif (camera.nearClipPlane < safeNear) camera.nearClipPlane = safeNear;\n"
