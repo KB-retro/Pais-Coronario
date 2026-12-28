@@ -85,6 +85,30 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
+        // DIAGNÓSTICO TEMPORAL: datos de la cámara para investigar el parpadeo de paredes
+        private int _sombrasOriginales = -1;
+
+        private void OnGUI()
+        {
+            // Prueba: apagar y encender las sombras cada 6 s
+            if (_sombrasOriginales < 0) _sombrasOriginales = (int)QualitySettings.shadows;
+            bool sinSombras = ((int)(Time.realtimeSinceStartup / 6f)) % 2 == 1;
+            QualitySettings.shadows = sinSombras ? ShadowQuality.Disable : (ShadowQuality)_sombrasOriginales;
+
+            Camera c = Camera.main;
+            if (c == null) return;
+            RenderTexture rt = c.targetTexture;
+            var style = new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(14, Screen.height / 40) };
+            style.normal.textColor = Color.white;
+            string info = (sinSombras ? "SOMBRAS OFF  " : "SOMBRAS ON  ") + c.name + "  fov " + c.fieldOfView.ToString("F1")
+                + "  near " + c.nearClipPlane.ToString("F2") + "  far " + c.farClipPlane.ToString("F0")
+                + "  z " + c.transform.localPosition.z.ToString("F1")
+                + "\n" + SystemInfo.graphicsDeviceType
+                + "  RT " + (rt == null ? "no" : rt.width + "x" + rt.height + " d" + rt.depth)
+                + (c.orthographic ? "  orto" : "");
+            GUI.Box(new Rect(8, 8, Screen.width * 0.8f, style.fontSize * 3f), info, style);
+        }
+
         private void LateUpdate()
         {
             AdjustCameraNearClipForGles(Camera.main);
