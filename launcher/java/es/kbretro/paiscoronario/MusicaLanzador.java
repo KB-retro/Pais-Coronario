@@ -77,11 +77,28 @@ final class MusicaLanzador {
     }
 
     private static void empezar(Context c) {
-        if (bso != null || !Ajustes.musicaLanzador(c)) return;
+        if (!Ajustes.musicaLanzador(c)) return;
+        if (bso != null) {
+            // Si quedó parado o en mal estado, reanudar o recrear
+            try {
+                if (!bso.isPlaying()) bso.start();
+                return;
+            } catch (IllegalStateException e) {
+                parar();
+            }
+        }
         File pista = buscarPista(Ajustes.carpetaBso(c));
         if (pista == null) return;
         try {
             bso = new MediaPlayer();
+            bso.setOnErrorListener((mp, what, extra) -> {
+                android.util.Log.w("CrowCountry", "BSO error " + what + "/" + extra);
+                parar();
+                if (pantallasActivas > 0) UI.postDelayed(() -> {
+                    if (pantallasActivas > 0) empezar(c);
+                }, 1000);
+                return true;
+            });
             bso.setDataSource(pista.getAbsolutePath());
             bso.setLooping(true);
             bso.setVolume(0.55f, 0.55f);

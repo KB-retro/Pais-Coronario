@@ -646,7 +646,23 @@ public final class LanzadorActivity extends Activity {
             return false;
         }
         String apkId = Ajustes.leerManifestIdApk(this);
-        return apkId.isEmpty() || apkId.equals(Ajustes.obbId(this));
+        if (apkId.isEmpty() || apkId.equals(Ajustes.obbId(this))) return true;
+        // Respaldo junto a la OBB, por si la preferencia guardada se ha perdido
+        if (apkId.equals(leerIdJuntoObb(obb))) {
+            Ajustes.setObbId(this, apkId);
+            return true;
+        }
+        return false;
+    }
+
+    private static String leerIdJuntoObb(File obb) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.FileReader(obb.getPath() + ".id"))) {
+            String s = r.readLine();
+            return s == null ? "" : s.trim();
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     private void jugar() {
@@ -660,6 +676,12 @@ public final class LanzadorActivity extends Activity {
             return;
         }
         if (apkTieneMolde() && !obbListo()) {
+            // Diagnóstico: decir por qué se vuelven a preparar los datos
+            Toast.makeText(this, !Ajustes.obbArchivo(this).isFile()
+                    ? "Preparando datos: no existe la OBB"
+                    : "Preparando datos: OBB de otra versión (" + Ajustes.obbId(this)
+                        + " / " + Ajustes.leerManifestIdApk(this) + ")",
+                    Toast.LENGTH_LONG).show();
             String savedUri = Ajustes.safUri(this);
             if (savedUri != null && !savedUri.isEmpty()) {
                 reconstruirObbAutomaticamente(Uri.parse(savedUri), Ajustes.dataSource(this));
@@ -930,6 +952,9 @@ public final class LanzadorActivity extends Activity {
                 }
             }
             Ajustes.setObbId(this, obbId);
+            try (OutputStream o = new FileOutputStream(destino.getPath() + ".id")) {
+                o.write(obbId.getBytes(StandardCharsets.UTF_8));
+            }
         } finally {
             for (FileChannel ch : canales.values()) {
                 try { ch.close(); } catch (IOException ignored) {}
