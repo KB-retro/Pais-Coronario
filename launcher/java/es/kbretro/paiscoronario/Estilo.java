@@ -484,7 +484,9 @@ final class Estilo {
             v.setDefaultFocusHighlightEnabled(false);
         }
         final GradientDrawable borde = new GradientDrawable();
-        borde.setColor(Color.TRANSPARENT);
+        borde.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        borde.setColors(new int[] {
+                Color.argb(95, 196, 44, 58), Color.argb(30, 240, 168, 64), Color.argb(95, 196, 44, 58) });
         borde.setCornerRadius(dp(c, radio));
         borde.setStroke(dp(c, 2.2f), CIAN);
         v.setOnFocusChangeListener((view, tiene) -> {
