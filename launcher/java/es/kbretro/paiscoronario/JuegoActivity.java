@@ -1068,7 +1068,13 @@ public class JuegoActivity extends UnityPlayerActivity {
                     });
                     int nLogros = Logros.desbloqueados(this).size();
                     botonAccion("🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false,
-                            () -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
+                            () -> {
+                                if (overlayMenu != null) overlayMenu.setVisibility(View.INVISIBLE);
+                                Logros.mostrarDialogo(this, () -> {
+                                    if (overlayMenu != null) overlayMenu.setVisibility(View.VISIBLE);
+                                    Estilo.pantallaCompleta(this);
+                                });
+                            });
                     botonAccion("⌂  Volver al Launcher", false, () -> {
                         Intent i = new Intent(this, LanzadorActivity.class);
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

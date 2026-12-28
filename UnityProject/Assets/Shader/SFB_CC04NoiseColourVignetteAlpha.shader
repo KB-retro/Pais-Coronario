@@ -58,9 +58,9 @@ Shader "SFB/CC04NoiseColourVignetteAlpha"
                 float t = _Time.y * (1.0 / 60.0);
                 t = (frac(abs(t)) * sign(t)) * 60.0;
                 float2 px = i.uv * float2(1248.0, 702.0);
-                float2 sp = sin(px);
-                float2 n2 = frac(cos((sp * px + t) * 89.42) * 343.42);
-                float n3 = frac(cos((sp.x * sp.y + t) * 89.42) * 343.42);
+                float2 sp = sin(fmod(px, 6.2831853));
+                float2 n2 = frac(cos(fmod((sp * px + t) * 89.42, 6.2831853)) * 343.42);
+                float n3 = frac(cos(fmod((sp.x * sp.y + t) * 89.42, 6.2831853)) * 343.42);
                 float3 noise = float3(n2.x, n2.y, n3);
 
                 col.rgb = lerp(col.rgb, saturate(col.rgb * noise), 0.04);

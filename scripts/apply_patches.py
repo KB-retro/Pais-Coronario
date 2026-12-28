@@ -240,6 +240,26 @@ def main():
                 )
             changed_fx = True
 
+        if "PAIS_CORONARIO_SAFE_NEAR_CLIP" not in fx:
+            import re as _re_fx_near
+            fx_new = _re_fx_near.sub(
+                r"(private void OnPreCull\(\)\s*\{)",
+                (
+                    r"\1\n"
+                    "\t\t\t// PAIS_CORONARIO_SAFE_NEAR_CLIP\n"
+                    "\t\t\tif (camera != null && !camera.orthographic && camera.transform.parent != null && Mathf.Abs(camera.transform.localPosition.z) > 100f)\n"
+                    "\t\t\t{\n"
+                    "\t\t\t\tfloat safeNear = Mathf.Min(150f, Mathf.Abs(camera.transform.localPosition.z) * 0.4f);\n"
+                    "\t\t\t\tif (camera.nearClipPlane < safeNear) camera.nearClipPlane = safeNear;\n"
+                    "\t\t\t}"
+                ),
+                fx,
+                count=1,
+            )
+            if fx_new != fx:
+                fx = fx_new
+                changed_fx = True
+
         if "PAIS_CORONARIO_NATIVE_FILTER_TOGGLE" not in fx:
             marker = 'Shader.SetGlobalFloat("_newSwitch", isNewSwitch ? 1f : 0f);'
             if marker in fx:

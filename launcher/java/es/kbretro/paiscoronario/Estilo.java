@@ -65,7 +65,7 @@ final class Estilo {
         return c.getResources().getIdentifier(nombre, "drawable", c.getPackageName());
     }
 
-    /** Tamaño del panel adaptado a la proporción real para evitar que marco_panel se estire y borre. */
+    /** Tamaño del panel adaptado a la proporción real de los marcos 4:3 y 16:9. */
     static int[] tamanoPanel(Context c, boolean compacto) {
         DisplayMetrics dm = c.getResources().getDisplayMetrics();
         int w = dm.widthPixels;
@@ -73,21 +73,21 @@ final class Estilo {
         if (esPantallaCuadrada(c)) {
             if (compacto) {
                 return new int[] {
-                    Math.min(dp(c, 480), Math.round(w * 0.88f)),
-                    Math.min(dp(c, 420), Math.round(h * 0.86f))
+                    Math.min(dp(c, 490), Math.round(w * 0.88f)),
+                    Math.min(dp(c, 440), Math.round(h * 0.88f))
                 };
             }
             return new int[] { Math.round(w * 0.92f), Math.round(h * 0.90f) };
         }
         if (compacto) {
             return new int[] {
-                Math.min(dp(c, 540), Math.round(w * 0.72f)),
+                Math.min(dp(c, 560), Math.round(w * 0.74f)),
                 Math.min(dp(c, 400), Math.round(h * 0.88f))
             };
         }
         return new int[] {
-            Math.min(dp(c, 680), Math.round(w * 0.80f)),
-            Math.min(dp(c, 460), Math.round(h * 0.90f))
+            Math.min(dp(c, 720), Math.round(w * 0.84f)),
+            Math.min(dp(c, 450), Math.round(h * 0.90f))
         };
     }
 
@@ -348,11 +348,21 @@ final class Estilo {
         return g;
     }
 
-    /** Panel principal metálico remachado (fallback a borde ámbar si falta el recurso). */
+    /** Panel principal metálico remachado adaptado a 16:9 o 4:3 (fallback a borde ámbar). */
     static Drawable panel(Context c) {
-        Bitmap bmp = cargarBmp(c, "marco_panel");
+        boolean cuad = esPantallaCuadrada(c);
+        Bitmap bmp = cargarBmp(c, cuad ? "marco_panel_43" : "marco_panel_169");
         if (bmp != null) {
-            return new NineSliceDrawable(bmp, 88, 84, 88, 84, dp(c, 32), dp(c, 30), dp(c, 32), dp(c, 30));
+            if (cuad) {
+                return new NineSliceDrawable(bmp, 152, 152, 152, 152,
+                        dp(c, 44), dp(c, 44), dp(c, 44), dp(c, 44));
+            }
+            return new NineSliceDrawable(bmp, 96, 96, 96, 96,
+                    dp(c, 38), dp(c, 36), dp(c, 38), dp(c, 36));
+        }
+        bmp = cargarBmp(c, "marco_panel");
+        if (bmp != null) {
+            return new NineSliceDrawable(bmp, 96, 96, 96, 96, dp(c, 38), dp(c, 36), dp(c, 38), dp(c, 36));
         }
         GradientDrawable g = fondo(c, PANEL, 18);
         g.setStroke(dp(c, 2), Color.argb(200, 240, 168, 64));
@@ -363,25 +373,41 @@ final class Estilo {
     static Drawable pestana(Context c, boolean activa) {
         Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_activa" : "marco_pestana");
         if (bmp != null) {
-            return new NineSliceDrawable(bmp, 58, 24, 58, 24, dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
+            return new NineSliceDrawable(bmp, 56, 28, 56, 28, dp(c, 18), dp(c, 9), dp(c, 18), dp(c, 9));
         }
         return fondo(c, activa ? Color.argb(190, 176, 36, 44) : Color.argb(140, 34, 40, 56), 10);
     }
 
     /** Barra metálica remachada con brillo ámbar para filas de opciones. */
     static Drawable fila(Context c) {
-        Bitmap bmp = cargarBmp(c, "marco_fila");
+        boolean cuad = esPantallaCuadrada(c);
+        Bitmap bmp = cargarBmp(c, cuad ? "marco_fila_43" : "marco_fila_169");
         if (bmp != null) {
-            return new NineSliceDrawable(bmp, 48, 16, 48, 16, dp(c, 20), dp(c, 8), dp(c, 20), dp(c, 8));
+            if (cuad) {
+                return new NineSliceDrawable(bmp, 54, 20, 54, 20, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
+            }
+            return new NineSliceDrawable(bmp, 34, 10, 34, 10, dp(c, 16), dp(c, 5), dp(c, 16), dp(c, 5));
+        }
+        bmp = cargarBmp(c, "marco_fila");
+        if (bmp != null) {
+            return new NineSliceDrawable(bmp, 34, 10, 34, 10, dp(c, 16), dp(c, 5), dp(c, 16), dp(c, 5));
         }
         return fondo(c, Color.argb(145, 30, 36, 48), 10);
     }
 
     /** Barra ancha metálica para pies de ayuda o encabezados. */
     static Drawable barra(Context c) {
-        Bitmap bmp = cargarBmp(c, "marco_barra");
+        boolean cuad = esPantallaCuadrada(c);
+        Bitmap bmp = cargarBmp(c, cuad ? "marco_barra_43" : "marco_barra_169");
         if (bmp != null) {
-            return new NineSliceDrawable(bmp, 56, 22, 56, 22, dp(c, 22), dp(c, 8), dp(c, 22), dp(c, 8));
+            if (cuad) {
+                return new NineSliceDrawable(bmp, 64, 22, 64, 22, dp(c, 22), dp(c, 8), dp(c, 22), dp(c, 8));
+            }
+            return new NineSliceDrawable(bmp, 42, 16, 42, 16, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
+        }
+        bmp = cargarBmp(c, "marco_barra");
+        if (bmp != null) {
+            return new NineSliceDrawable(bmp, 42, 16, 42, 16, dp(c, 18), dp(c, 7), dp(c, 18), dp(c, 7));
         }
         return fondo(c, Color.argb(140, 22, 26, 36), 8);
     }

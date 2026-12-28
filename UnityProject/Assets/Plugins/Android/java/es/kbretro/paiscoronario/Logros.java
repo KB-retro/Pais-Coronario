@@ -1,14 +1,14 @@
 package es.kbretro.paiscoronario;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.unity3d.player.UnityPlayer;
@@ -179,8 +179,9 @@ final class Logros {
         LinearLayout panel = new LinearLayout(c);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Estilo.panel(c));
-        int p = Estilo.dp(c, compacto ? 12 : 14);
-        panel.setPadding(p, p, p, p);
+        int ph = Estilo.dp(c, compacto ? 26 : 28);
+        int pv = Estilo.dp(c, compacto ? 24 : 26);
+        panel.setPadding(ph, pv, ph, pv);
 
         Set<String> ok = desbloqueados(c);
         TextView titulo = Estilo.texto(c,
@@ -189,7 +190,7 @@ final class Logros {
         titulo.setGravity(Gravity.CENTER);
         panel.addView(titulo);
 
-        ScrollView scroll = new ScrollView(c);
+        Estilo.SmoothScrollView scroll = new Estilo.SmoothScrollView(c);
         scroll.setFocusable(false);
         LinearLayout lista = new LinearLayout(c);
         lista.setOrientation(LinearLayout.VERTICAL);
@@ -207,8 +208,8 @@ final class Logros {
             int fp = Estilo.dp(c, 10);
             fila.setPadding(fp, fp, fp, fp);
             fila.setBackground(Estilo.fondo(c,
-                    desbl ? Color.argb(175, 42, 62, 54) : Color.argb(135, 34, 40, 56), 12));
-            Estilo.foco(fila, 12);
+                    desbl ? Color.argb(175, 42, 62, 54) : Color.argb(135, 34, 40, 56), 10));
+            Estilo.foco(fila, 10, () -> scroll.centrarSuave(fila));
 
             TextView badge = Estilo.texto(c, desbl ? "🏆" : "🔒", 18,
                     desbl ? Estilo.AMBAR : Estilo.TENUE, true);
@@ -234,7 +235,7 @@ final class Logros {
         }
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        slp.topMargin = Estilo.dp(c, 10);
+        slp.topMargin = Estilo.dp(c, 8);
         panel.addView(scroll, slp);
 
         TextView ayuda = Estilo.texto(c, "▲ / ▼ desplazarse  ·  Ⓑ volver", 11, Estilo.TENUE, false);
@@ -246,9 +247,11 @@ final class Logros {
         return panel;
     }
 
-    static AlertDialog mostrarDialogo(Context c, Runnable alCerrar) {
+    static Dialog mostrarDialogo(Context c, Runnable alCerrar) {
         LinearLayout panel = construirPanel(c, true);
-        AlertDialog dlg = new AlertDialog.Builder(c).setView(panel).create();
+        Dialog dlg = new Dialog(c);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(panel);
         dlg.setOnDismissListener(d -> {
             if (alCerrar != null) alCerrar.run();
         });
@@ -261,13 +264,21 @@ final class Logros {
             return false;
         });
         Window w = dlg.getWindow();
-        if (w != null) w.setBackgroundDrawableResource(android.R.color.transparent);
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setDimAmount(0.65f);
+        }
         dlg.show();
         if (w != null) {
+            int[] sz = Estilo.tamanoPanel(c, true);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.width = Estilo.dp(c, 520);
-            lp.height = Estilo.dp(c, 380);
+            lp.width = sz[0];
+            lp.height = sz[1];
             w.setAttributes(lp);
+        }
+        Object tag = panel.getTag();
+        if (tag instanceof LinearLayout && ((LinearLayout) tag).getChildCount() > 0) {
+            ((LinearLayout) tag).getChildAt(0).requestFocus();
         }
         return dlg;
     }

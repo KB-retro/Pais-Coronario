@@ -85,6 +85,11 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
+        private void LateUpdate()
+        {
+            AdjustCameraNearClipForGles(Camera.main);
+        }
+
 #if UNITY_ANDROID && !UNITY_EDITOR
         private static bool _ctrlModeReflected;
         private static PropertyInfo _pmGlobalVarsProp;
@@ -451,6 +456,38 @@ namespace PaisCoronario.AndroidPort
         private const float DesignAspect = 16f / 9f;
         private static readonly Dictionary<int, float> _origFov = new Dictionary<int, float>();
         private static readonly Dictionary<int, float> _origOrtho = new Dictionary<int, float>();
+        private static readonly Dictionary<int, float> _origNear = new Dictionary<int, float>();
+
+        private static void AdjustCameraNearClipForGles(Camera c)
+        {
+            if (c == null || c.orthographic) return;
+            int cid = c.GetInstanceID();
+            if (!_origNear.TryGetValue(cid, out float origNear))
+            {
+                origNear = c.nearClipPlane;
+                _origNear[cid] = origNear;
+            }
+            if (c.transform.parent != null)
+            {
+                float localDist = Mathf.Abs(c.transform.localPosition.z);
+                if (localDist > 100f)
+                {
+                    c.nearClipPlane = Mathf.Max(origNear, Mathf.Min(150f, localDist * 0.4f));
+                }
+                else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
+                {
+                    c.nearClipPlane = 0.5f;
+                }
+                else
+                {
+                    c.nearClipPlane = origNear;
+                }
+            }
+            else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
+            {
+                c.nearClipPlane = 0.5f;
+            }
+        }
 
         public static void ApplyResponsiveAspect()
         {
@@ -513,6 +550,7 @@ namespace PaisCoronario.AndroidPort
                 bool usePostFxViewport = hasCamFx || c.GetComponent<PaisCoronarioPostFX>() != null;
                 c.aspect = targetAspect;
                 c.rect = usePostFxViewport ? new Rect(0f, 0f, 1f, 1f) : viewport;
+                AdjustCameraNearClipForGles(c);
 
                 int cid = c.GetInstanceID();
                 if (c.orthographic)
