@@ -467,26 +467,16 @@ namespace PaisCoronario.AndroidPort
                 origNear = c.nearClipPlane;
                 _origNear[cid] = origNear;
             }
+            // GLES3 tiene poca precisión de profundidad lejos de la cámara: acercar el plano
+            // near a la escena es lo que más reduce el z-fighting de paredes casi coplanares.
+            float near = origNear;
             if (c.transform.parent != null)
             {
                 float localDist = Mathf.Abs(c.transform.localPosition.z);
-                if (localDist > 100f)
-                {
-                    c.nearClipPlane = Mathf.Max(origNear, Mathf.Min(150f, localDist * 0.4f));
-                }
-                else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
-                {
-                    c.nearClipPlane = 0.5f;
-                }
-                else
-                {
-                    c.nearClipPlane = origNear;
-                }
+                if (localDist > 30f) near = Mathf.Max(near, Mathf.Min(150f, localDist * 0.4f));
             }
-            else if (c.fieldOfView < 12f && c.farClipPlane >= 500f && origNear < 0.5f)
-            {
-                c.nearClipPlane = 0.5f;
-            }
+            if (c.fieldOfView < 15f && c.farClipPlane >= 500f) near = Mathf.Max(near, 10f);
+            c.nearClipPlane = near;
         }
 
         public static void ApplyResponsiveAspect()
