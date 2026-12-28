@@ -85,26 +85,93 @@ namespace PaisCoronario.AndroidPort
             }
         }
 
-        // DIAGNÓSTICO TEMPORAL: datos de la cámara para investigar el parpadeo de paredes
+        // Tapa negra al arrancar: oculta los primeros fotogramas, que salen a medio dibujar
+        private const float SegundosTapa = 3f;
+        private float _tapaHasta = -1f;
+
+        private bool _verFps;
+        private float _nextFpsPref;
+        private float _fpsInicio;
+        private int _fpsFotogramas;
+        private int _fps;
+        private float _nextBarFix;
+
+        private void Start()
+        {
+            _tapaHasta = Time.realtimeSinceStartup + SegundosTapa;
+        }
+
+        private void ActualizarFps()
+        {
+            float ahora = Time.realtimeSinceStartup;
+            if (ahora >= _nextFpsPref)
+            {
+                _nextFpsPref = ahora + 1f;
+                _verFps = ReadLauncherBool("PC_FpsCounter", false);
+            }
+            _fpsFotogramas++;
+            if (ahora - _fpsInicio >= 0.5f)
+            {
+                _fps = Mathf.RoundToInt(_fpsFotogramas / (ahora - _fpsInicio));
+                _fpsFotogramas = 0;
+                _fpsInicio = ahora;
+            }
+        }
+
         private void OnGUI()
         {
-            Camera c = Camera.main;
-            if (c == null) return;
-            RenderTexture rt = c.targetTexture;
+            if (Time.realtimeSinceStartup < _tapaHasta)
+            {
+                GUI.depth = -1000;
+                GUI.color = Color.black;
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                return;
+            }
+            if (!_verFps) return;
             var style = new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(14, Screen.height / 40) };
             style.normal.textColor = Color.white;
-            string info = "[" + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name + "] " + c.name + "  fov " + c.fieldOfView.ToString("F1")
-                + "  near " + c.nearClipPlane.ToString("F2") + "  far " + c.farClipPlane.ToString("F0")
-                + "  z " + c.transform.localPosition.z.ToString("F1")
-                + "\n" + SystemInfo.graphicsDeviceType
-                + "  RT " + (rt == null ? "no" : rt.width + "x" + rt.height + " d" + rt.depth)
-                + (c.orthographic ? "  orto" : "");
-            GUI.Box(new Rect(8, 8, Screen.width * 0.8f, style.fontSize * 3f), info, style);
+            GUI.Box(new Rect(8, 8, style.fontSize * 6f, style.fontSize * 1.8f), _fps + " FPS", style);
+        }
+
+        // En pantallas 4:3 las barras pensadas para 16:9 se quedan flotando y dejan una raya
+        // debajo: las barras anchas y bajas que acaban en ese borde se alargan hasta abajo.
+        private void AjustarBarrasInferiores()
+        {
+            if (Time.realtimeSinceStartup < _nextBarFix) return;
+            _nextBarFix = Time.realtimeSinceStartup + 0.25f;
+            if ((float)Screen.width / Mathf.Max(1, Screen.height) > 1.5f) return;
+            if (ReadLauncherInt("PC_AspectMode", 0) != 0) return;
+
+            var esquinas = new Vector3[4];
+            foreach (CanvasRenderer r in FindObjectsOfType<CanvasRenderer>())
+            {
+                var rt = r.transform as RectTransform;
+                Canvas canvas = r.GetComponentInParent<Canvas>();
+                if (rt == null || canvas == null) continue;
+                Canvas raiz = canvas.rootCanvas;
+                if (raiz.renderMode == RenderMode.WorldSpace) continue;
+                Camera cam = raiz.renderMode == RenderMode.ScreenSpaceOverlay ? null : raiz.worldCamera;
+
+                rt.GetWorldCorners(esquinas);
+                Vector2 abajo = RectTransformUtility.WorldToScreenPoint(cam, esquinas[0]);
+                Vector2 arriba = RectTransformUtility.WorldToScreenPoint(cam, esquinas[2]);
+                float ancho = arriba.x - abajo.x;
+                float alto = arriba.y - abajo.y;
+                float hueco = abajo.y / Screen.height;
+
+                if (ancho < Screen.width * 0.98f || alto < Screen.height * 0.03f || alto > Screen.height * 0.2f) continue;
+                if (hueco < 0.08f || hueco > 0.14f) continue;
+
+                rt.offsetMin -= new Vector2(0f, abajo.y * rt.rect.height / alto);
+            }
         }
 
         private void LateUpdate()
         {
             AdjustCameraNearClipForGles(Camera.main);
+            AjustarBarrasInferiores();
+            ActualizarFps();
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
