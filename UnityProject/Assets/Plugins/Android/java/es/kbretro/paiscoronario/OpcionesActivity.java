@@ -165,7 +165,7 @@ public final class OpcionesActivity extends Activity {
             case 0:
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
                 int nLogros = Logros.desbloqueados(c).size();
-                Button btnLogros = Estilo.boton(this, "🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false);
+                Button btnLogros = Estilo.boton(this, "🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false);
                 Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
@@ -567,6 +567,7 @@ public final class OpcionesActivity extends Activity {
             Ajustes.sincronizarArchivo(this);
             MusicaLanzador.actualizar(this);
             mostrar();
+            mostrarAviso("✓ Ajustes restablecidos");
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;

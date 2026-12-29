@@ -185,7 +185,7 @@ final class Logros {
 
         Set<String> ok = desbloqueados(c);
         TextView titulo = Estilo.texto(c,
-                "🏆 Logros de Steam  ·  " + ok.size() + " / " + TODOS.length,
+                "🏆 Logros  ·  " + ok.size() + " / " + TODOS.length,
                 compacto ? 16 : 17, Estilo.AMBAR, true);
         titulo.setGravity(Gravity.CENTER);
         panel.addView(titulo);

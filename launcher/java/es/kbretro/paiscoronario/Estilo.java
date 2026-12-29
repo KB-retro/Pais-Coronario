@@ -173,22 +173,20 @@ final class Estilo {
     }
 
     /** Filas, barras y pestañas: los extremos escalan según la altura (sin deformar); solo se estira el centro.
-     *  Al enfocar aplica un halo rojo carmesí con SRC_ATOP para adaptarse exactamente a la silueta sin sobresalir. */
+     *  Al enfocar cambia directamente a la placa roja sólida equivalente. */
     private static final class ExtremosDrawable extends Drawable {
-        private final Bitmap bmp;
+        private final Bitmap bmpNormal;
+        private final Bitmap bmpFoco;
         private final int cap;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint focoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect src = new Rect();
         private final RectF dst = new RectF();
         private boolean enfocado;
-        private int focoW = -1;
-        private int focoL = 0;
 
-        ExtremosDrawable(Bitmap bmp, int cap) {
-            this.bmp = bmp;
+        ExtremosDrawable(Bitmap bmpNormal, Bitmap bmpFoco, int cap) {
+            this.bmpNormal = bmpNormal;
+            this.bmpFoco = bmpFoco != null ? bmpFoco : bmpNormal;
             this.cap = cap;
-            this.focoPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
         }
 
         void setEnfocado(boolean v) {
@@ -198,7 +196,7 @@ final class Estilo {
             }
         }
 
-        private void trozo(Canvas c, int l, int r, float dl, float dr) {
+        private void trozo(Canvas c, Bitmap bmp, int l, int r, float dl, float dr) {
             Rect b = getBounds();
             src.set(l, 0, r, bmp.getHeight());
             dst.set(dl, b.top, dr, b.bottom);
@@ -207,34 +205,13 @@ final class Estilo {
 
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
-            if (bmp.isRecycled() || b.isEmpty()) return;
+            Bitmap bmp = enfocado ? bmpFoco : bmpNormal;
+            if (bmp == null || bmp.isRecycled() || b.isEmpty()) return;
             int bw = bmp.getWidth();
             float w = Math.min(cap * (b.height() / (float) bmp.getHeight()), b.width() / 2f);
-            if (!enfocado) {
-                trozo(c, cap, bw - cap, b.left + w, b.right - w);
-                trozo(c, 0, cap, b.left, b.left + w);
-                trozo(c, bw - cap, bw, b.right - w, b.right);
-                return;
-            }
-            int save = c.saveLayer(b.left, b.top, b.right, b.bottom, null);
-            trozo(c, cap, bw - cap, b.left + w, b.right - w);
-            trozo(c, 0, cap, b.left, b.left + w);
-            trozo(c, bw - cap, bw, b.right - w, b.right);
-            if (focoW != b.width() || focoL != b.left) {
-                focoW = b.width();
-                focoL = b.left;
-                focoPaint.setShader(new LinearGradient(
-                        b.left, 0f, b.right, 0f,
-                        new int[] {
-                                Color.argb(175, 224, 34, 48),
-                                Color.argb(95, 206, 30, 44),
-                                Color.argb(175, 224, 34, 48)
-                        },
-                        new float[] { 0f, 0.5f, 1f },
-                        Shader.TileMode.CLAMP));
-            }
-            c.drawRect(b, focoPaint);
-            c.restoreToCount(save);
+            trozo(c, bmp, cap, bw - cap, b.left + w, b.right - w);
+            trozo(c, bmp, 0, cap, b.left, b.left + w);
+            trozo(c, bmp, bw - cap, bw, b.right - w, b.right);
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
@@ -470,26 +447,29 @@ final class Estilo {
         return g;
     }
 
-    /** Placa metálica para pestañas y botones (roja activa / gris inactiva). */
+    /** Placa metálica para pestañas y botones: verde cuando es activa/principal, gris si no; roja al enfocar. */
     static Drawable pestana(Context c, boolean activa) {
-        Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_activa" : "marco_pestana");
-        if (bmp != null) return new ExtremosDrawable(bmp, 70);
-        return fondo(c, activa ? Color.argb(190, 176, 36, 44) : Color.argb(140, 34, 40, 56), 10);
+        Bitmap bmpFoco = cargarBmp(c, "marco_pestana_activa");
+        Bitmap bmp = cargarBmp(c, activa ? "marco_pestana_verde" : "marco_pestana");
+        if (bmp != null) return new ExtremosDrawable(bmp, bmpFoco, 70);
+        return fondo(c, activa ? Color.rgb(42, 114, 68) : Color.argb(140, 34, 40, 56), 10);
     }
 
-    /** Barra metálica remachada con brillo ámbar para filas de opciones. */
+    /** Barra metálica remachada para filas de opciones (placa roja sólida al enfocar). */
     static Drawable fila(Context c) {
         boolean ancha = !esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, ancha ? "marco_fila_169" : "marco_fila_43");
-        if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 36 : 64);
+        Bitmap bmpFoco = cargarBmp(c, ancha ? "marco_fila_169_roja" : "marco_fila_43_roja");
+        if (bmp != null) return new ExtremosDrawable(bmp, bmpFoco, ancha ? 36 : 64);
         return fondo(c, Color.argb(145, 30, 36, 48), 10);
     }
 
-    /** Barra ancha metálica para pies de ayuda o encabezados. */
+    /** Barra ancha metálica para pies de ayuda o encabezados (placa roja sólida al enfocar). */
     static Drawable barra(Context c) {
         boolean ancha = !esPantallaCuadrada(c);
         Bitmap bmp = cargarBmp(c, ancha ? "marco_barra_169" : "marco_barra_43");
-        if (bmp != null) return new ExtremosDrawable(bmp, ancha ? 48 : 72);
+        Bitmap bmpFoco = cargarBmp(c, ancha ? "marco_barra_169_roja" : "marco_barra_43_roja");
+        if (bmp != null) return new ExtremosDrawable(bmp, bmpFoco, ancha ? 48 : 72);
         return fondo(c, Color.argb(140, 22, 26, 36), 8);
     }
 
@@ -533,7 +513,9 @@ final class Estilo {
         return b;
     }
 
-    /** Aplica un halo rojo carmesí ajustado a la forma real de la tarjeta, sin reborde dorado. */
+    private static final java.util.WeakHashMap<View, Drawable> BG_ORIGINALES = new java.util.WeakHashMap<>();
+
+    /** Selección con mando: placa roja sólida como marco_pestana_activa (sin halo transparente ni borde dorado). */
     static void aplicarFocoTarjeta(View v, boolean tiene, float radio) {
         if (v == null) return;
         Drawable bg = v.getBackground();
@@ -542,25 +524,32 @@ final class Estilo {
             if (Build.VERSION.SDK_INT >= 23) {
                 v.setForeground(null);
             }
-        } else if (Build.VERSION.SDK_INT >= 23) {
+        } else {
+            if (Build.VERSION.SDK_INT >= 23) {
+                v.setForeground(null);
+            }
             if (tiene) {
+                if (!BG_ORIGINALES.containsKey(v)) {
+                    BG_ORIGINALES.put(v, bg);
+                }
                 GradientDrawable gd = new GradientDrawable();
                 gd.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
                 gd.setColors(new int[] {
-                        Color.argb(150, 224, 34, 48),
-                        Color.argb(72, 204, 30, 44),
-                        Color.argb(150, 224, 34, 48)
+                        Color.rgb(142, 26, 28),
+                        Color.rgb(184, 38, 36),
+                        Color.rgb(142, 26, 28)
                 });
+                gd.setStroke(dp(v.getContext(), 1.2f), Color.rgb(92, 22, 20));
                 gd.setCornerRadius(dp(v.getContext(), radio));
-                v.setForeground(gd);
-            } else {
-                v.setForeground(null);
+                v.setBackground(gd);
+            } else if (BG_ORIGINALES.containsKey(v)) {
+                v.setBackground(BG_ORIGINALES.get(v));
             }
         }
-        v.setAlpha(tiene ? 1f : 0.92f);
+        v.setAlpha(tiene ? 1f : 0.94f);
     }
 
-    /** Selección con mando: halo rojo carmesí ajustado a la silueta de la tarjeta sin reborde dorado. */
+    /** Selección con mando: placa roja sólida al enfocar. */
     static void foco(View v, float radio) {
         foco(v, radio, null);
     }

@@ -1115,7 +1115,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                         pintarSeccionMenu();
                     });
                     int nLogros = Logros.desbloqueados(this).size();
-                    botonAccion("🏆  Logros de Steam (" + nLogros + " / " + Logros.TODOS.length + ")", false,
+                    botonAccion("🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false,
                             () -> {
                                 if (overlayMenu != null) overlayMenu.setVisibility(View.INVISIBLE);
                                 Logros.mostrarDialogo(this, () -> {
