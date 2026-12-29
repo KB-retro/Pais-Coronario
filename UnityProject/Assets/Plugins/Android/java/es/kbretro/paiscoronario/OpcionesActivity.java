@@ -74,10 +74,10 @@ public final class OpcionesActivity extends Activity {
         desplazar = new Estilo.SmoothScrollView(this);
         filas = new LinearLayout(this);
         filas.setOrientation(LinearLayout.VERTICAL);
-        filas.setClipChildren(false);
-        filas.setClipToPadding(false);
-        int fp = Estilo.dp(this, 8);
-        filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 8));
+        filas.setClipChildren(true);
+        filas.setClipToPadding(true);
+        int fp = Estilo.dp(this, 6);
+        filas.setPadding(fp, Estilo.dp(this, 4), fp, Estilo.dp(this, 4));
         desplazar.addView(filas);
 
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);

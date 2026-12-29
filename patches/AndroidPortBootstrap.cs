@@ -181,17 +181,43 @@ namespace PaisCoronario.AndroidPort
                 Camera cam = raiz.renderMode == RenderMode.ScreenSpaceOverlay ? null : raiz.worldCamera;
 
                 rt.GetWorldCorners(_barCorners);
-                Vector2 abajo = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[0]);
-                Vector2 arriba = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[2]);
-                float ancho = arriba.x - abajo.x;
-                float alto = arriba.y - abajo.y;
-                float hueco = abajo.y / Screen.height;
+                Vector2 c0 = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[0]);
+                Vector2 c2 = RectTransformUtility.WorldToScreenPoint(cam, _barCorners[2]);
+                float minX = Mathf.Min(c0.x, c2.x);
+                float maxX = Mathf.Max(c0.x, c2.x);
+                float minY = Mathf.Min(c0.y, c2.y);
+                float maxY = Mathf.Max(c0.y, c2.y);
+                float ancho = maxX - minX;
+                float alto = maxY - minY;
+                float hueco = minY / Screen.height;
 
-                if (ancho < Screen.width * 0.98f || alto < Screen.height * 0.03f || alto > Screen.height * 0.2f) continue;
-                if (hueco < 0.08f || hueco > 0.14f) continue;
+                if (ancho < Screen.width * 0.95f || alto < Screen.height * 0.03f || alto > Screen.height * 0.22f) continue;
+                if (hueco < 0.05f || hueco > 0.18f) continue;
 
-                rt.offsetMin -= new Vector2(0f, abajo.y * rt.rect.height / alto);
-                _barrasAjustadas.Add(rt.GetInstanceID());
+                var parentRt = rt.parent as RectTransform;
+                if (parentRt != null && string.Equals(parentRt.name, "Footer", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!_barrasAjustadas.Contains(parentRt.GetInstanceID()))
+                    {
+                        float unitsPerPx = Mathf.Abs(rt.rect.height * rt.localScale.y) / Mathf.Max(1f, alto);
+                        parentRt.anchoredPosition -= new Vector2(0f, minY * unitsPerPx);
+                        _barrasAjustadas.Add(parentRt.GetInstanceID());
+                    }
+                    _barrasAjustadas.Add(rt.GetInstanceID());
+                }
+                else
+                {
+                    float delta = minY * Mathf.Abs(rt.rect.height) / Mathf.Max(1f, alto);
+                    if (c0.y <= c2.y)
+                    {
+                        rt.offsetMin -= new Vector2(0f, delta);
+                    }
+                    else
+                    {
+                        rt.offsetMax += new Vector2(0f, delta);
+                    }
+                    _barrasAjustadas.Add(rt.GetInstanceID());
+                }
             }
         }
 

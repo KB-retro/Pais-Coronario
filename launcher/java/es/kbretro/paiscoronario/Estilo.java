@@ -9,11 +9,15 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -168,15 +172,31 @@ final class Estilo {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    /** Filas, barras y pestañas: los extremos escalan según la altura (sin deformar); solo se estira el centro. */
+    /** Filas, barras y pestañas: los extremos escalan según la altura (sin deformar); solo se estira el centro.
+     *  Al enfocar aplica un halo rojo carmesí con SRC_ATOP para adaptarse exactamente a la silueta sin sobresalir. */
     private static final class ExtremosDrawable extends Drawable {
         private final Bitmap bmp;
         private final int cap;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint focoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect src = new Rect();
         private final RectF dst = new RectF();
+        private boolean enfocado;
+        private int focoW = -1;
+        private int focoL = 0;
 
-        ExtremosDrawable(Bitmap bmp, int cap) { this.bmp = bmp; this.cap = cap; }
+        ExtremosDrawable(Bitmap bmp, int cap) {
+            this.bmp = bmp;
+            this.cap = cap;
+            this.focoPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+        }
+
+        void setEnfocado(boolean v) {
+            if (enfocado != v) {
+                enfocado = v;
+                invalidateSelf();
+            }
+        }
 
         private void trozo(Canvas c, int l, int r, float dl, float dr) {
             Rect b = getBounds();
@@ -190,9 +210,31 @@ final class Estilo {
             if (bmp.isRecycled() || b.isEmpty()) return;
             int bw = bmp.getWidth();
             float w = Math.min(cap * (b.height() / (float) bmp.getHeight()), b.width() / 2f);
+            if (!enfocado) {
+                trozo(c, cap, bw - cap, b.left + w, b.right - w);
+                trozo(c, 0, cap, b.left, b.left + w);
+                trozo(c, bw - cap, bw, b.right - w, b.right);
+                return;
+            }
+            int save = c.saveLayer(b.left, b.top, b.right, b.bottom, null);
             trozo(c, cap, bw - cap, b.left + w, b.right - w);
             trozo(c, 0, cap, b.left, b.left + w);
             trozo(c, bw - cap, bw, b.right - w, b.right);
+            if (focoW != b.width() || focoL != b.left) {
+                focoW = b.width();
+                focoL = b.left;
+                focoPaint.setShader(new LinearGradient(
+                        b.left, 0f, b.right, 0f,
+                        new int[] {
+                                Color.argb(175, 224, 34, 48),
+                                Color.argb(95, 206, 30, 44),
+                                Color.argb(175, 224, 34, 48)
+                        },
+                        new float[] { 0f, 0.5f, 1f },
+                        Shader.TileMode.CLAMP));
+            }
+            c.drawRect(b, focoPaint);
+            c.restoreToCount(save);
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
@@ -309,14 +351,19 @@ final class Estilo {
         private final Rect tmpRect = new Rect();
         private boolean controlManual = true;
 
+        private int animTargetY;
+
         SmoothScrollView(Context c) {
             super(c);
             setOverScrollMode(OVER_SCROLL_NEVER);
             setVerticalScrollBarEnabled(true);
+            setScrollbarFadingEnabled(true);
+            setVerticalFadingEdgeEnabled(true);
+            setFadingEdgeLength(dp(c, 14));
             setSmoothScrollingEnabled(true);
             setFocusable(false);
-            setClipChildren(false);
-            setClipToPadding(false);
+            setClipChildren(true);
+            setClipToPadding(true);
         }
 
         @Override
@@ -328,6 +375,7 @@ final class Estilo {
         public boolean onTouchEvent(MotionEvent ev) {
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && anim != null) {
                 anim.cancel();
+                animTargetY = getScrollY();
             }
             return super.onTouchEvent(ev);
         }
@@ -337,6 +385,7 @@ final class Estilo {
                 anim.cancel();
                 anim = null;
             }
+            animTargetY = getScrollY();
         }
 
         void centrarSuave(View target) {
@@ -350,17 +399,31 @@ final class Estilo {
                     scrollSuaveA(0);
                     return;
                 }
-                tmpRect.set(0, 0, target.getWidth(), target.getHeight());
-                try {
-                    offsetDescendantRectToMyCoords(target, tmpRect);
-                } catch (IllegalArgumentException ignored) {
-                    return;
+                int top = 0;
+                View cur = target;
+                while (cur != null && cur != child) {
+                    top += cur.getTop();
+                    cur = (cur.getParent() instanceof View) ? (View) cur.getParent() : null;
                 }
-                int itemCenter = tmpRect.centerY() + getScrollY();
-                int desired = itemCenter - (viewH / 2);
+                if (cur != child) return;
+                int bottom = top + target.getHeight();
+                int margen = dp(getContext(), 6);
                 int maxScroll = Math.max(0, contentH - viewH);
+                int baseY = (anim != null && anim.isRunning()) ? animTargetY : getScrollY();
+
+                int desired = baseY;
+                if (top <= dp(getContext(), 22)) {
+                    desired = 0;
+                } else if (contentH - bottom <= dp(getContext(), 26)) {
+                    desired = maxScroll;
+                } else if (top - margen < baseY) {
+                    desired = top - margen;
+                } else if (bottom + margen > baseY + viewH) {
+                    desired = bottom + margen - viewH;
+                }
+
                 int clamped = Math.max(0, Math.min(maxScroll, desired));
-                if (Math.abs(clamped - getScrollY()) > 2) {
+                if (Math.abs(clamped - baseY) > 1) {
                     scrollSuaveA(clamped);
                 }
             });
@@ -368,13 +431,14 @@ final class Estilo {
 
         void scrollSuaveA(int targetY) {
             int startY = getScrollY();
+            animTargetY = targetY;
             if (Math.abs(targetY - startY) <= 1) return;
             if (anim != null) anim.cancel();
             anim = ValueAnimator.ofInt(startY, targetY);
             int dist = Math.abs(targetY - startY);
-            long dur = Math.max(150L, Math.min(240L, 120L + dist / 4));
+            long dur = Math.max(180L, Math.min(260L, 140L + dist / 3));
             anim.setDuration(dur);
-            anim.setInterpolator(new DecelerateInterpolator(2.2f));
+            anim.setInterpolator(new DecelerateInterpolator(2.0f));
             anim.addUpdateListener(a -> scrollTo(0, (Integer) a.getAnimatedValue()));
             anim.start();
         }
@@ -469,28 +533,45 @@ final class Estilo {
         return b;
     }
 
-    /** Selección con mando: borde limpio y nítido en ámbar sin halo borroso. */
+    /** Aplica un halo rojo carmesí ajustado a la forma real de la tarjeta, sin reborde dorado. */
+    static void aplicarFocoTarjeta(View v, boolean tiene, float radio) {
+        if (v == null) return;
+        Drawable bg = v.getBackground();
+        if (bg instanceof ExtremosDrawable) {
+            ((ExtremosDrawable) bg).setEnfocado(tiene);
+            if (Build.VERSION.SDK_INT >= 23) {
+                v.setForeground(null);
+            }
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            if (tiene) {
+                GradientDrawable gd = new GradientDrawable();
+                gd.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+                gd.setColors(new int[] {
+                        Color.argb(150, 224, 34, 48),
+                        Color.argb(72, 204, 30, 44),
+                        Color.argb(150, 224, 34, 48)
+                });
+                gd.setCornerRadius(dp(v.getContext(), radio));
+                v.setForeground(gd);
+            } else {
+                v.setForeground(null);
+            }
+        }
+        v.setAlpha(tiene ? 1f : 0.92f);
+    }
+
+    /** Selección con mando: halo rojo carmesí ajustado a la silueta de la tarjeta sin reborde dorado. */
     static void foco(View v, float radio) {
         foco(v, radio, null);
     }
 
     static void foco(View v, float radio, Runnable alEnfocar) {
-        Context c = v.getContext();
         v.setFocusable(true);
         if (Build.VERSION.SDK_INT >= 26) {
             v.setDefaultFocusHighlightEnabled(false);
         }
-        final GradientDrawable borde = new GradientDrawable();
-        borde.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-        borde.setColors(new int[] {
-                Color.argb(95, 196, 44, 58), Color.argb(30, 240, 168, 64), Color.argb(95, 196, 44, 58) });
-        borde.setCornerRadius(dp(c, radio));
-        borde.setStroke(dp(c, 2.2f), CIAN);
         v.setOnFocusChangeListener((view, tiene) -> {
-            if (Build.VERSION.SDK_INT >= 23) {
-                view.setForeground(tiene ? borde : null);
-            }
-            view.setAlpha(tiene ? 1f : 0.94f);
+            aplicarFocoTarjeta(view, tiene, radio);
             if (tiene && alEnfocar != null) {
                 alEnfocar.run();
             }

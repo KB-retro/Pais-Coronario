@@ -494,6 +494,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     private LinearLayout pestanasMenu, filasMenu;
     private Estilo.SmoothScrollView scrollMenu;
     private TextView avisoMenu;
+    private View avisoJuegoActual;
+    private Runnable ocultarAvisoJuego;
     private final Runnable ocultarAvisoMenu = () -> {
         if (avisoMenu != null) {
             avisoMenu.animate().alpha(0f).setDuration(220)
@@ -607,36 +609,78 @@ public class JuegoActivity extends UnityPlayerActivity {
         runOnUiThread(() -> Logros.mostrarDialogo(this, () -> Estilo.pantallaCompleta(this)));
     }
 
+    private int margenSuperiorSeguro() {
+        int extra = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            try {
+                View decor = getWindow().getDecorView();
+                if (decor != null && decor.getRootWindowInsets() != null
+                        && decor.getRootWindowInsets().getDisplayCutout() != null) {
+                    extra = decor.getRootWindowInsets().getDisplayCutout().getSafeInsetTop();
+                }
+            } catch (Throwable ignored) {}
+        }
+        return Estilo.dp(this, 28) + extra;
+    }
+
+    private ViewGroup contenedorAvisos() {
+        ViewGroup content = findViewById(android.R.id.content);
+        return content != null ? content : (ViewGroup) getWindow().getDecorView();
+    }
+
     private void mostrarToastJuego(String msg) {
+        final ViewGroup root = contenedorAvisos();
+        if (ocultarAvisoJuego != null) {
+            uiHandler.removeCallbacks(ocultarAvisoJuego);
+            ocultarAvisoJuego = null;
+        }
+        if (avisoJuegoActual != null) {
+            avisoJuegoActual.animate().cancel();
+            ViewGroup prevParent = (avisoJuegoActual.getParent() instanceof ViewGroup)
+                    ? (ViewGroup) avisoJuegoActual.getParent() : null;
+            if (prevParent != null) prevParent.removeView(avisoJuegoActual);
+            avisoJuegoActual = null;
+        }
+
         LinearLayout toast = new LinearLayout(this);
         toast.setOrientation(LinearLayout.HORIZONTAL);
         toast.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(232, 12, 16, 24));
+        bg.setColor(Color.argb(236, 14, 18, 26));
         bg.setCornerRadius(Estilo.dp(this, 8));
         bg.setStroke(Estilo.dp(this, 1.5f), Estilo.AMBAR);
         toast.setBackground(bg);
-        int ph = Estilo.dp(this, 14);
-        int pv = Estilo.dp(this, 8);
+        int ph = Estilo.dp(this, 16);
+        int pv = Estilo.dp(this, 9);
         toast.setPadding(ph, pv, ph, pv);
-        toast.addView(Estilo.texto(this, msg, 12.5f, Estilo.TEXTO, true));
+        toast.setElevation(Estilo.dp(this, 12));
+
+        TextView tv = Estilo.texto(this, msg, 12.5f, Estilo.TEXTO, true);
+        tv.setMaxLines(2);
+        tv.setGravity(Gravity.CENTER);
+        toast.addView(tv);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = Estilo.dp(this, 18);
+        lp.topMargin = margenSuperiorSeguro();
+        lp.leftMargin = Estilo.dp(this, 24);
+        lp.rightMargin = Estilo.dp(this, 24);
 
-        ViewGroup root = (ViewGroup) getWindow().getDecorView();
+        avisoJuegoActual = toast;
         root.addView(toast, lp);
         toast.setAlpha(0f);
-        toast.setTranslationY(-Estilo.dp(this, 18));
-        toast.animate().alpha(1f).translationY(0f).setDuration(200).start();
-        uiHandler.postDelayed(() -> toast.animate()
+        toast.animate().alpha(1f).setDuration(160).start();
+        ocultarAvisoJuego = () -> toast.animate()
                 .alpha(0f)
-                .translationY(-Estilo.dp(this, 18))
                 .setDuration(220)
-                .withEndAction(() -> root.removeView(toast))
-                .start(), 2600);
+                .withEndAction(() -> {
+                    ViewGroup p = (toast.getParent() instanceof ViewGroup) ? (ViewGroup) toast.getParent() : null;
+                    if (p != null) p.removeView(toast);
+                    if (avisoJuegoActual == toast) avisoJuegoActual = null;
+                })
+                .start();
+        uiHandler.postDelayed(ocultarAvisoJuego, 2800);
     }
 
     private void mostrarLogro(String id) {
@@ -647,8 +691,9 @@ public class JuegoActivity extends UnityPlayerActivity {
         toast.setOrientation(LinearLayout.HORIZONTAL);
         toast.setGravity(Gravity.CENTER_VERTICAL);
         toast.setBackground(Estilo.panel(this));
-        int p = Estilo.dp(this, 10);
-        toast.setPadding(p + 4, p, p + 6, p);
+        int p = Estilo.dp(this, 12);
+        toast.setPadding(p + 6, p, p + 8, p);
+        toast.setElevation(Estilo.dp(this, 12));
 
         TextView icono = Estilo.texto(this, "🏆", 22, Estilo.AMBAR, true);
         icono.setPadding(0, 0, Estilo.dp(this, 10), 0);
@@ -663,18 +708,21 @@ public class JuegoActivity extends UnityPlayerActivity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = Estilo.dp(this, 16);
+        lp.topMargin = margenSuperiorSeguro();
+        lp.leftMargin = Estilo.dp(this, 24);
+        lp.rightMargin = Estilo.dp(this, 24);
 
-        ViewGroup root = (ViewGroup) getWindow().getDecorView();
+        final ViewGroup root = contenedorAvisos();
         root.addView(toast, lp);
         toast.setAlpha(0f);
-        toast.setTranslationY(-Estilo.dp(this, 24));
-        toast.animate().alpha(1f).translationY(0f).setDuration(260).start();
+        toast.animate().alpha(1f).setDuration(220).start();
         uiHandler.postDelayed(() -> toast.animate()
                 .alpha(0f)
-                .translationY(-Estilo.dp(this, 24))
                 .setDuration(260)
-                .withEndAction(() -> root.removeView(toast))
+                .withEndAction(() -> {
+                    ViewGroup pr = (toast.getParent() instanceof ViewGroup) ? (ViewGroup) toast.getParent() : null;
+                    if (pr != null) pr.removeView(toast);
+                })
                 .start(), 4200);
     }
 
@@ -934,9 +982,9 @@ public class JuegoActivity extends UnityPlayerActivity {
         scrollMenu = new Estilo.SmoothScrollView(this);
         filasMenu = new LinearLayout(this);
         filasMenu.setOrientation(LinearLayout.VERTICAL);
-        filasMenu.setClipChildren(false);
-        filasMenu.setClipToPadding(false);
-        filasMenu.setPadding(Estilo.dp(this, 8), Estilo.dp(this, 8), Estilo.dp(this, 8), Estilo.dp(this, 8));
+        filasMenu.setClipChildren(true);
+        filasMenu.setClipToPadding(true);
+        filasMenu.setPadding(Estilo.dp(this, 6), Estilo.dp(this, 4), Estilo.dp(this, 6), Estilo.dp(this, 4));
         scrollMenu.addView(filasMenu);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -1385,18 +1433,10 @@ public class JuegoActivity extends UnityPlayerActivity {
         for (int i = 0; i < count; i++) {
             View v = filasMenu.getChildAt(i);
             boolean sel = (i == filaIndice) && esInteractiva(v);
-            if (android.os.Build.VERSION.SDK_INT >= 23) {
-                if (sel) {
-                    GradientDrawable gd = new GradientDrawable();
-                    gd.setColor(Color.TRANSPARENT);
-                    gd.setCornerRadius(Estilo.dp(this, 8));
-                    gd.setStroke(Math.max(2, Estilo.dp(this, 2.2f)), Estilo.CIAN);
-                    v.setForeground(gd);
-                } else {
-                    v.setForeground(null);
-                }
+            Estilo.aplicarFocoTarjeta(v, sel, 8);
+            if (!esInteractiva(v)) {
+                v.setAlpha(0.85f);
             }
-            v.setAlpha(esInteractiva(v) ? (sel ? 1f : 0.90f) : 0.85f);
             if (sel && scrollMenu != null) {
                 scrollMenu.centrarSuave(v);
             }
