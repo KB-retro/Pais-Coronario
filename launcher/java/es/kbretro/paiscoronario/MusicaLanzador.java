@@ -2,15 +2,21 @@ package es.kbretro.paiscoronario;
 
 import android.app.Activity;
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Mantiene el tema principal sonando de forma continua entre las pantallas del lanzador
  *  (Lanzador, Opciones, Backup, Logros y Editor táctil) y lo detiene al lanzar el juego o salir.
@@ -19,117 +25,277 @@ final class MusicaLanzador {
     private static final String[] NOMBRES_PRIORITARIOS = {
         "bso_tema.mp3", "bso_tema.ogg", "bso_tema.wav", "bso_tema.m4a", "bso_tema.flac"
     };
+    private static final int MAX_REINTENTOS = 3;
+    private static final long RETARDO_REINTENTO_MS = 900L;
+    private static final long RETARDO_VERIFICACION_MS = 650L;
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
-    private static final Runnable PARAR_DIFERIDO = MusicaLanzador::parar;
-    private static int pantallasActivas;
+    private static final IdentityHashMap<Activity, Boolean> ACTIVAS = new IdentityHashMap<>();
+    private static int pantallasAnonimas;
     private static volatile MediaPlayer bso;
+    private static volatile String pistaActual;
+    private static volatile String ultimoEstado = "";
+    private static volatile Context appContext;
+    private static int reintentos;
+    private static boolean yaVerificado;
+
+    private static final Runnable PARAR_DIFERIDO = MusicaLanzador::parar;
+    private static final Runnable REINTENTAR_BSO = () -> {
+        Context c = appContext;
+        if (c != null && hayPantallaActiva() && Ajustes.musicaLanzador(c)) {
+            empezar(c);
+        }
+    };
+    private static final Runnable VERIFICAR_REPRODUCCION = () -> {
+        Context c = appContext;
+        if (c == null || !hayPantallaActiva() || !Ajustes.musicaLanzador(c) || yaVerificado) {
+            return;
+        }
+        boolean sonando = false;
+        MediaPlayer mp = bso;
+        if (mp != null) {
+            try {
+                sonando = mp.isPlaying();
+            } catch (IllegalStateException ignored) {
+                sonando = false;
+            }
+        }
+        if (!sonando) {
+            yaVerificado = true;
+            android.util.Log.w("CrowCountry", "BSO no arrancó tras 650ms; recreando MediaPlayer");
+            pararInterno();
+            empezar(c);
+        }
+    };
 
     private MusicaLanzador() {}
 
+    private static boolean hayPantallaActiva() {
+        return !ACTIVAS.isEmpty() || pantallasAnonimas > 0;
+    }
+
+    private static void programarParadaSiInactiva() {
+        if (!hayPantallaActiva()) {
+            UI.removeCallbacks(PARAR_DIFERIDO);
+            UI.postDelayed(PARAR_DIFERIDO, 350L);
+        }
+    }
+
     static void entrar(Context c) {
+        if (c == null) return;
         UI.removeCallbacks(PARAR_DIFERIDO);
-        pantallasActivas++;
-        empezar(c.getApplicationContext());
+        Context app = c.getApplicationContext();
+        appContext = app;
+        if (c instanceof Activity) {
+            ACTIVAS.put((Activity) c, Boolean.TRUE);
+        } else {
+            pantallasAnonimas++;
+        }
+        reintentos = 0;
+        yaVerificado = false;
+        empezar(app);
     }
 
     static void asegurar(Context c) {
         if (c == null) return;
         UI.removeCallbacks(PARAR_DIFERIDO);
-        if (pantallasActivas > 0) {
-            empezar(c.getApplicationContext());
+        Context app = c.getApplicationContext();
+        appContext = app;
+        if (c instanceof Activity) {
+            ACTIVAS.put((Activity) c, Boolean.TRUE);
+        }
+        if (hayPantallaActiva()) {
+            empezar(app);
         }
     }
 
     static void salir(Activity a) {
-        salir();
+        if (a != null) {
+            ACTIVAS.remove(a);
+        } else {
+            pantallasAnonimas = Math.max(0, pantallasAnonimas - 1);
+        }
+        programarParadaSiInactiva();
     }
 
     static void salir() {
-        pantallasActivas = Math.max(0, pantallasActivas - 1);
-        if (pantallasActivas == 0) {
-            UI.removeCallbacks(PARAR_DIFERIDO);
-            UI.postDelayed(PARAR_DIFERIDO, 350);
-        }
+        pantallasAnonimas = Math.max(0, pantallasAnonimas - 1);
+        programarParadaSiInactiva();
     }
 
     static void recargar(Context c) {
-        parar();
-        if (c != null && pantallasActivas > 0 && Ajustes.musicaLanzador(c)) {
-            empezar(c.getApplicationContext());
+        reintentos = 0;
+        yaVerificado = false;
+        pararInterno();
+        if (c != null && hayPantallaActiva() && Ajustes.musicaLanzador(c)) {
+            appContext = c.getApplicationContext();
+            empezar(appContext);
         }
     }
 
     static void actualizar(Context c) {
+        if (c == null) return;
+        appContext = c.getApplicationContext();
         if (Ajustes.musicaLanzador(c)) {
-            if (pantallasActivas > 0) empezar(c.getApplicationContext());
+            reintentos = 0;
+            yaVerificado = false;
+            if (hayPantallaActiva()) empezar(appContext);
         } else {
+            ultimoEstado = "BSO: desactivada";
             parar();
         }
     }
 
     static void parar() {
         UI.removeCallbacks(PARAR_DIFERIDO);
+        UI.removeCallbacks(REINTENTAR_BSO);
+        UI.removeCallbacks(VERIFICAR_REPRODUCCION);
+        pararInterno();
+    }
+
+    private static void pararInterno() {
+        UI.removeCallbacks(VERIFICAR_REPRODUCCION);
         MediaPlayer mp = bso;
         bso = null;
+        pistaActual = null;
         if (mp != null) {
+            try { mp.setOnErrorListener(null); } catch (RuntimeException ignored) {}
+            try { mp.setOnCompletionListener(null); } catch (RuntimeException ignored) {}
             try { mp.stop(); } catch (IllegalStateException ignored) {}
             try { mp.release(); } catch (RuntimeException ignored) {}
         }
     }
 
-    private static File buscarPista(File dir) {
-        if (dir == null || !dir.isDirectory()) return null;
+    static String estado(Context c) {
+        if (c != null && !Ajustes.musicaLanzador(c)) {
+            return "BSO: desactivada";
+        }
+        MediaPlayer mp = bso;
+        if (mp != null) {
+            try {
+                if (mp.isPlaying()) {
+                    return "BSO: sonando (" + (pistaActual != null ? pistaActual : "?") + ")";
+                }
+            } catch (IllegalStateException ignored) {}
+        }
+        if (c != null && buscarPistas(Ajustes.carpetaBso(c)).isEmpty()) {
+            return "BSO: sin pista en almacenamiento (reimporta tu ZIP/carpeta con la banda sonora)";
+        }
+        if (ultimoEstado != null && !ultimoEstado.isEmpty()) {
+            return ultimoEstado;
+        }
+        return "BSO: en espera";
+    }
+
+    private static boolean esAudioSoportado(File f) {
+        if (f == null || !f.isFile() || f.length() <= 4096) return false;
+        String n = f.getName().toLowerCase(Locale.ROOT);
+        return n.endsWith(".mp3") || n.endsWith(".ogg") || n.endsWith(".wav")
+                || n.endsWith(".m4a") || n.endsWith(".flac");
+    }
+
+    private static List<File> buscarPistas(File dir) {
+        List<File> salida = new ArrayList<>();
+        if (dir == null || !dir.isDirectory()) return salida;
+        Set<String> vistas = new LinkedHashSet<>();
         for (String nombre : NOMBRES_PRIORITARIOS) {
             File f = new File(dir, nombre);
-            if (f.isFile() && f.length() > 4096) return f;
-        }
-        File[] archivos = dir.listFiles();
-        if (archivos == null) return null;
-        Arrays.sort(archivos, Comparator.comparing(File::getName));
-        for (File f : archivos) {
-            if (!f.isFile() || f.length() <= 4096) continue;
-            String n = f.getName().toLowerCase(Locale.ROOT);
-            if (n.endsWith(".mp3") || n.endsWith(".ogg") || n.endsWith(".wav")
-                    || n.endsWith(".m4a") || n.endsWith(".flac")) {
-                return f;
+            if (f.isFile() && f.length() > 4096 && vistas.add(f.getAbsolutePath())) {
+                salida.add(f);
             }
         }
-        return null;
+        File[] archivos = dir.listFiles();
+        if (archivos != null) {
+            Arrays.sort(archivos, Comparator.comparing(File::getName));
+            for (File f : archivos) {
+                if (esAudioSoportado(f) && vistas.add(f.getAbsolutePath())) {
+                    salida.add(f);
+                }
+            }
+        }
+        return salida;
     }
 
     private static void empezar(Context c) {
-        if (!Ajustes.musicaLanzador(c)) return;
-        if (bso != null) {
-            // Si quedó parado o en mal estado, reanudar o recrear
+        if (c == null) return;
+        Context app = c.getApplicationContext();
+        appContext = app;
+        if (!Ajustes.musicaLanzador(app)) {
+            ultimoEstado = "BSO: desactivada";
+            return;
+        }
+        MediaPlayer actual = bso;
+        if (actual != null) {
             try {
-                if (!bso.isPlaying()) bso.start();
+                if (!actual.isPlaying()) {
+                    actual.start();
+                    UI.removeCallbacks(VERIFICAR_REPRODUCCION);
+                    UI.postDelayed(VERIFICAR_REPRODUCCION, RETARDO_VERIFICACION_MS);
+                }
+                ultimoEstado = "BSO: sonando (" + (pistaActual != null ? pistaActual : "?") + ")";
                 return;
             } catch (IllegalStateException e) {
-                parar();
+                pararInterno();
             }
         }
-        File pista = buscarPista(Ajustes.carpetaBso(c));
-        if (pista == null) return;
-        try {
-            MediaPlayer mp = new MediaPlayer();
-            mp.setOnErrorListener((player, what, extra) -> {
-                android.util.Log.w("CrowCountry", "BSO error " + what + "/" + extra);
-                parar();
-                if (pantallasActivas > 0) UI.postDelayed(() -> {
-                    if (pantallasActivas > 0) empezar(c);
-                }, 1000);
-                return true;
-            });
-            mp.setDataSource(pista.getAbsolutePath());
-            mp.setLooping(true);
-            mp.setVolume(0.55f, 0.55f);
-            mp.prepare();
-            mp.start();
-            bso = mp;
-        } catch (IOException | RuntimeException e) {
-            android.util.Log.w("CrowCountry", "BSO lanzador", e);
-            parar();
+
+        List<File> pistas = buscarPistas(Ajustes.carpetaBso(app));
+        if (pistas.isEmpty()) {
+            ultimoEstado = "BSO: sin pista en almacenamiento (reimporta tu ZIP/carpeta con la banda sonora)";
+            return;
         }
+
+        String ultimoError = null;
+        for (File pista : pistas) {
+            MediaPlayer mp = null;
+            try {
+                mp = new MediaPlayer();
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build());
+                final MediaPlayer refMp = mp;
+                mp.setOnCompletionListener(player -> {
+                    if (player == bso && hayPantallaActiva() && Ajustes.musicaLanzador(app)) {
+                        try {
+                            player.seekTo(0);
+                            player.start();
+                        } catch (IllegalStateException ignored) {}
+                    }
+                });
+                mp.setOnErrorListener((player, what, extra) -> {
+                    android.util.Log.w("CrowCountry", "BSO error " + what + "/" + extra);
+                    if (player == refMp && player == bso) {
+                        ultimoEstado = "BSO: error (" + what + "/" + extra + ")";
+                        pararInterno();
+                        if (hayPantallaActiva() && Ajustes.musicaLanzador(app) && reintentos < MAX_REINTENTOS) {
+                            reintentos++;
+                            UI.removeCallbacks(REINTENTAR_BSO);
+                            UI.postDelayed(REINTENTAR_BSO, RETARDO_REINTENTO_MS);
+                        }
+                    }
+                    return true;
+                });
+                mp.setDataSource(pista.getAbsolutePath());
+                mp.setLooping(true);
+                mp.setVolume(0.55f, 0.55f);
+                mp.prepare();
+                mp.start();
+                bso = mp;
+                pistaActual = pista.getName();
+                reintentos = 0;
+                ultimoEstado = "BSO: sonando (" + pistaActual + ")";
+                UI.removeCallbacks(VERIFICAR_REPRODUCCION);
+                UI.postDelayed(VERIFICAR_REPRODUCCION, RETARDO_VERIFICACION_MS);
+                return;
+            } catch (IOException | RuntimeException e) {
+                ultimoError = pista.getName() + ": " + e.getClass().getSimpleName();
+                android.util.Log.w("CrowCountry", "BSO lanzador (" + pista.getName() + ")", e);
+                if (mp != null) {
+                    try { mp.release(); } catch (RuntimeException ignored) {}
+                }
+            }
+        }
+        ultimoEstado = "BSO: error (" + (ultimoError != null ? ultimoError : "no reproducible") + ")";
     }
 }

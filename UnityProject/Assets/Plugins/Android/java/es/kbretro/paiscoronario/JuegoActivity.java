@@ -1124,6 +1124,9 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 });
                             });
                     botonAccion("⌂  Volver al Launcher", false, () -> {
+                        if (mUnityPlayer != null) {
+                            try { mUnityPlayer.pause(); } catch (Throwable ignored) {}
+                        }
                         Intent i = new Intent(this, LanzadorActivity.class);
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                         startActivity(i);

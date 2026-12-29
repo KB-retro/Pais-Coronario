@@ -1481,6 +1481,9 @@ public final class LanzadorActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean tiene) {
         super.onWindowFocusChanged(tiene);
-        if (tiene) Estilo.pantallaCompleta(this);
+        if (tiene) {
+            Estilo.pantallaCompleta(this);
+            MusicaLanzador.asegurar(this);
+        }
     }
 }
