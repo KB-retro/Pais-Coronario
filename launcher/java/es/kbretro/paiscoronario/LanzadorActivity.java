@@ -7,6 +7,7 @@ import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -766,17 +767,27 @@ public final class LanzadorActivity extends Activity {
 
         float videoAspect = (float) vw / vh;
         float viewAspect = (float) cw / ch;
-        int tw, th;
-        if (viewAspect > videoAspect) {
-            th = ch;
-            tw = Math.round(ch * videoAspect);
-        } else {
-            tw = cw;
-            th = Math.round(cw / videoAspect);
-        }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) introVideoView.getLayoutParams();
-        if (lp == null || lp.width != tw || lp.height != th || lp.gravity != Gravity.CENTER) {
-            introVideoView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        Matrix matrix = new Matrix();
+        if (viewAspect > videoAspect) {
+            int th = ch;
+            int tw = Math.round(ch * videoAspect);
+            if (lp == null || lp.width != tw || lp.height != th || lp.gravity != Gravity.CENTER) {
+                introVideoView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+            }
+            introVideoView.setTransform(matrix);
+        } else {
+            if (lp == null || lp.width != FrameLayout.LayoutParams.MATCH_PARENT
+                    || lp.height != FrameLayout.LayoutParams.MATCH_PARENT
+                    || lp.gravity != Gravity.CENTER) {
+                introVideoView.setLayoutParams(new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        Gravity.CENTER));
+            }
+            float scaleX = videoAspect / viewAspect;
+            matrix.setScale(scaleX, 1f, cw * 0.5f, ch * 0.5f);
+            introVideoView.setTransform(matrix);
         }
     }
 
