@@ -199,15 +199,23 @@ namespace PaisCoronario.AndroidPort
         private Vector2 _stickCenter;
         private Vector2 _stickValue;
 
+        // Xbox D-Pad touch state (8-way sliding cross)
+        private int _dpadFingerId = -1;
+        private Vector2 _dpadValue;
+        private int _dpadHapticMask;
+
         // Horizontal drag camera rotation (anywhere on empty screen space)
         private int _camFingerId = -1;
         private float _camLastX;
         private float _touchCamRX;
         private float _touchCamSmoothRX;
 
-        // Aim toggle: un toque activa, otro desactiva
+        // Aim toggle: un toque activa, otro desactiva (en modo Xbox: toque corto alterna, mantener apunta)
         private bool _aimToggle;
         private bool _aimWasDown;
+        private float _xbLtDownTime = -1f;
+        private bool _xbLtUsedCombo;
+        private bool _xbLtWasHeld;
 
         private struct TouchBtn
         {
@@ -220,7 +228,7 @@ namespace PaisCoronario.AndroidPort
             public int SecondaryActionId;
             public Vector2 NormPos;
             public float RadiusFrac;
-            public float WidthFrac;    // > 0 for rectangular wide split plates
+            public float WidthFrac;    // > 0 for rectangular wide split plates or Xbox pills
             public float HeightFrac;
             public bool IsQuickMenu;   // Triggers JuegoActivity.abrirMenuDesdeUnity() on tap
             public bool HideIfIcon;
@@ -233,8 +241,13 @@ namespace PaisCoronario.AndroidPort
         }
 
         private TouchBtn[] _buttons;
+        private TouchBtn[] _xboxButtons;
         private Vector2 _stickNormPos = new Vector2(0.135f, 0.745f);
         private float _stickRadiusFrac = 0.125f;
+        private Vector2 _xboxStickNormPos = new Vector2(0.125f, 0.720f);
+        private float _xboxStickRadiusFrac = 0.130f;
+        private Vector2 _xboxDpadNormPos = new Vector2(0.275f, 0.805f);
+        private float _xboxDpadRadiusFrac = 0.095f;
         private float _touchScale = 1.0f;
         private int _touchStyle; // 0 = Crow Country, 1 = Xbox
         private int _lastLayoutW = -1;
@@ -255,13 +268,16 @@ namespace PaisCoronario.AndroidPort
         private Texture2D _lanternTex;
         private Texture2D _xboxCircleBgTex;
         private Texture2D _xboxCircleRingTex;
-        private Texture2D _xboxPillBgTex;
         private Texture2D _xboxStickBaseTex;
         private Texture2D _xboxStickKnobTex;
+        private Texture2D _xbTexA, _xbTexB, _xbTexX, _xbTexY;
+        private Texture2D _xbTexLB, _xbTexLT, _xbTexRB, _xbTexRT;
+        private Texture2D _xbTexView, _xbTexQuick, _xbTexMenu;
+        private Texture2D _xbTexDpad;
         private bool _iconsLoaded;
         private GUIStyle _labelStyle;
         private GUIStyle _xboxLabelStyle;
-        private GUIStyle _xboxPillLabelStyle;
+        private bool[] _xboxBtnSeen;
 
         // Rewired reflection bridge (works cleanly even in Boot-only UnityProject without Rewired_Core.dll)
         private Type _reInputType;
@@ -338,9 +354,20 @@ namespace PaisCoronario.AndroidPort
             DestroyTex(ref _lanternTex);
             DestroyTex(ref _xboxCircleBgTex);
             DestroyTex(ref _xboxCircleRingTex);
-            DestroyTex(ref _xboxPillBgTex);
             DestroyTex(ref _xboxStickBaseTex);
             DestroyTex(ref _xboxStickKnobTex);
+            DestroyTex(ref _xbTexA);
+            DestroyTex(ref _xbTexB);
+            DestroyTex(ref _xbTexX);
+            DestroyTex(ref _xbTexY);
+            DestroyTex(ref _xbTexLB);
+            DestroyTex(ref _xbTexLT);
+            DestroyTex(ref _xbTexRB);
+            DestroyTex(ref _xbTexRT);
+            DestroyTex(ref _xbTexView);
+            DestroyTex(ref _xbTexQuick);
+            DestroyTex(ref _xbTexMenu);
+            DestroyTex(ref _xbTexDpad);
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_clsGlobalRef != IntPtr.Zero)
             {
@@ -403,6 +430,23 @@ namespace PaisCoronario.AndroidPort
                 new TouchBtn { Id = "pause_menu", AssignedKey = "menu",     Label = "MENU", XboxLabel = "MENU",  XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f), ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
             };
             _btnSeen = new bool[_buttons.Length];
+
+            // 11 botones en modo mando Xbox completo (+ stick y cruceta aparte = 13 controles)
+            _xboxButtons = new TouchBtn[]
+            {
+                new TouchBtn { Id = "btn_y",     AssignedKey = "up",       Label = "Y",  XboxLabel = "Y",  XboxColor = new Color(0.97f, 0.80f, 0.27f, 1f), ActionId = 0,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_x",     AssignedKey = "lantern",  Label = "X",  XboxLabel = "X",  XboxColor = new Color(0.29f, 0.66f, 1.00f, 1f), ActionId = 3,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_b",     AssignedKey = "run",      Label = "B",  XboxLabel = "B",  XboxColor = new Color(0.95f, 0.35f, 0.35f, 1f), ActionId = 2,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_a",     AssignedKey = "interact", Label = "A",  XboxLabel = "A",  XboxColor = new Color(0.34f, 0.87f, 0.45f, 1f), ActionId = 4,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_lt",    AssignedKey = "lt",       Label = "LT", XboxLabel = "LT", XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f), ActionId = 10, SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_lb",    AssignedKey = "inv",      Label = "LB", XboxLabel = "LB", XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f), ActionId = 8,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_rt",    AssignedKey = "rt",       Label = "RT", XboxLabel = "RT", XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f), ActionId = 9,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_rb",    AssignedKey = "rb",       Label = "RB", XboxLabel = "RB", XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f), ActionId = 7,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_view",  AssignedKey = "map",      Label = "⧉",  XboxLabel = "⧉",  XboxColor = new Color(0.83f, 0.86f, 0.91f, 1f), ActionId = 6,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "btn_quick", AssignedKey = "quick",    Label = "⚙",  XboxLabel = "⚙",  XboxColor = new Color(0.96f, 0.83f, 0.50f, 1f), ActionId = -1, SecondaryActionId = -1, PlateHalf = -1, IsQuickMenu = true, FingerId = -1 },
+                new TouchBtn { Id = "btn_menu",  AssignedKey = "pause",    Label = "☰",  XboxLabel = "☰",  XboxColor = new Color(0.83f, 0.86f, 0.91f, 1f), ActionId = 5,  SecondaryActionId = -1, PlateHalf = -1, FingerId = -1 },
+            };
+            _xboxBtnSeen = new bool[_xboxButtons.Length];
         }
 
         private Texture2D GetIconForName(string iconName)
@@ -503,6 +547,60 @@ namespace PaisCoronario.AndroidPort
             {
                 string actKey = map.TryGetValue(_buttons[i].Id, out string mapped) ? mapped : _buttons[i].Id;
                 ApplyActionToButton(ref _buttons[i], actKey);
+            }
+        }
+
+        private static string DefaultXboxActionForSlot(string slotId)
+        {
+            switch (slotId)
+            {
+                case "btn_y":    return "up";
+                case "btn_x":    return "lantern";
+                case "btn_b":    return "run";
+                case "btn_a":    return "interact";
+                case "btn_lt":   return "lt";
+                case "btn_lb":   return "inv";
+                case "btn_rt":   return "rt";
+                case "btn_rb":   return "rb";
+                case "btn_view": return "map";
+                case "btn_menu": return "pause";
+                default:         return "quick";
+            }
+        }
+
+        private static void ApplyXboxActionToButton(ref TouchBtn btn, string actionKey)
+        {
+            string key = string.IsNullOrEmpty(actionKey) ? DefaultXboxActionForSlot(btn.Id) : actionKey.ToLowerInvariant();
+            switch (key)
+            {
+                case "up":       btn.AssignedKey = "up";       btn.ActionId = 0;  btn.XboxLabel = "Y";  btn.Label = "Y";  btn.XboxColor = new Color(0.97f, 0.80f, 0.27f, 1f); break;
+                case "lantern":  btn.AssignedKey = "lantern";  btn.ActionId = 3;  btn.XboxLabel = "X";  btn.Label = "X";  btn.XboxColor = new Color(0.29f, 0.66f, 1.00f, 1f); break;
+                case "run":      btn.AssignedKey = "run";      btn.ActionId = 2;  btn.XboxLabel = "B";  btn.Label = "B";  btn.XboxColor = new Color(0.95f, 0.35f, 0.35f, 1f); break;
+                case "interact": btn.AssignedKey = "interact"; btn.ActionId = 4;  btn.XboxLabel = "A";  btn.Label = "A";  btn.XboxColor = new Color(0.34f, 0.87f, 0.45f, 1f); break;
+                case "lt":       btn.AssignedKey = "lt";       btn.ActionId = 10; btn.XboxLabel = "LT"; btn.Label = "LT"; btn.XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f); break;
+                case "inv":      btn.AssignedKey = "inv";      btn.ActionId = 8;  btn.XboxLabel = "LB"; btn.Label = "LB"; btn.XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f); break;
+                case "rt":       btn.AssignedKey = "rt";       btn.ActionId = 9;  btn.XboxLabel = "RT"; btn.Label = "RT"; btn.XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f); break;
+                case "rb":       btn.AssignedKey = "rb";       btn.ActionId = 7;  btn.XboxLabel = "RB"; btn.Label = "RB"; btn.XboxColor = new Color(0.86f, 0.89f, 0.93f, 1f); break;
+                case "map":      btn.AssignedKey = "map";      btn.ActionId = 6;  btn.XboxLabel = "⧉";  btn.Label = "⧉";  btn.XboxColor = new Color(0.83f, 0.86f, 0.91f, 1f); break;
+                case "pause":    btn.AssignedKey = "pause";    btn.ActionId = 5;  btn.XboxLabel = "☰";  btn.Label = "☰";  btn.XboxColor = new Color(0.83f, 0.86f, 0.91f, 1f); break;
+                default:
+                    btn.AssignedKey = "quick"; btn.ActionId = -1; btn.XboxLabel = "⚙"; btn.Label = "⚙";
+                    btn.XboxColor = new Color(0.96f, 0.83f, 0.50f, 1f);
+                    break;
+            }
+        }
+
+        private void ApplyXboxCustomMap(string rawMap)
+        {
+            if (_xboxButtons == null) return;
+            var map = ParseCustomMap(rawMap);
+            for (int i = 0; i < _xboxButtons.Length; i++)
+            {
+                if (_xboxButtons[i].IsQuickMenu) continue;
+                string actKey = map.TryGetValue(_xboxButtons[i].Id, out string mapped)
+                    ? mapped
+                    : DefaultXboxActionForSlot(_xboxButtons[i].Id);
+                ApplyXboxActionToButton(ref _xboxButtons[i], actKey);
             }
         }
 
@@ -616,6 +714,69 @@ namespace PaisCoronario.AndroidPort
                 Vector2 pzPos = custom.TryGetValue("pause_menu", out Vector2 pp) ? pp : MapToSafeArea(0.620f, 0.090f, sx, sy, sw, sh);
                 _buttons[8].NormPos = pzPos; _buttons[8].WidthFrac = plateW; _buttons[8].HeightFrac = plateH;
                 _buttons[9].NormPos = pzPos; _buttons[9].WidthFrac = plateW; _buttons[9].HeightFrac = plateH;
+            }
+
+            // Modo mando Xbox completo (layout y mapa independientes)
+            if (_xboxButtons != null && _xboxButtons.Length >= 11)
+            {
+                ApplyXboxCustomMap(AndroidPortBootstrap.ReadLauncherString("PC_TouchXboxMap", ""));
+                string rawXbox = AndroidPortBootstrap.ReadLauncherString(is43 ? "PC_TouchXbox43" : "PC_TouchXbox169", "");
+                var xc = ParseCustomLayout(rawXbox);
+
+                if (is43)
+                {
+                    _xboxStickNormPos = xc.TryGetValue("stick", out Vector2 xs) ? xs : MapToSafeArea(0.155f, 0.745f, sx, sy, sw, sh);
+                    _xboxStickRadiusFrac = 0.115f * _touchScale;
+                    _xboxDpadNormPos = xc.TryGetValue("dpad", out Vector2 xd) ? xd : MapToSafeArea(0.340f, 0.820f, sx, sy, sw, sh);
+                    _xboxDpadRadiusFrac = 0.085f * _touchScale;
+
+                    float fr = 0.062f * _touchScale;
+                    _xboxButtons[0].NormPos = xc.TryGetValue("btn_y", out Vector2 py) ? py : MapToSafeArea(0.830f, 0.603f, sx, sy, sw, sh); _xboxButtons[0].RadiusFrac = fr;
+                    _xboxButtons[1].NormPos = xc.TryGetValue("btn_x", out Vector2 px) ? px : MapToSafeArea(0.731f, 0.735f, sx, sy, sw, sh); _xboxButtons[1].RadiusFrac = fr;
+                    _xboxButtons[2].NormPos = xc.TryGetValue("btn_b", out Vector2 pb) ? pb : MapToSafeArea(0.929f, 0.735f, sx, sy, sw, sh); _xboxButtons[2].RadiusFrac = fr;
+                    _xboxButtons[3].NormPos = xc.TryGetValue("btn_a", out Vector2 pa) ? pa : MapToSafeArea(0.830f, 0.867f, sx, sy, sw, sh); _xboxButtons[3].RadiusFrac = fr;
+
+                    _xboxButtons[4].NormPos = xc.TryGetValue("btn_lt", out Vector2 plt) ? plt : MapToSafeArea(0.120f, 0.140f, sx, sy, sw, sh);
+                    _xboxButtons[4].WidthFrac = 0.165f * _touchScale; _xboxButtons[4].HeightFrac = 0.082f * _touchScale;
+                    _xboxButtons[5].NormPos = xc.TryGetValue("btn_lb", out Vector2 plb) ? plb : MapToSafeArea(0.120f, 0.248f, sx, sy, sw, sh);
+                    _xboxButtons[5].WidthFrac = 0.165f * _touchScale; _xboxButtons[5].HeightFrac = 0.075f * _touchScale;
+                    _xboxButtons[6].NormPos = xc.TryGetValue("btn_rt", out Vector2 prt) ? prt : MapToSafeArea(0.880f, 0.140f, sx, sy, sw, sh);
+                    _xboxButtons[6].WidthFrac = 0.165f * _touchScale; _xboxButtons[6].HeightFrac = 0.082f * _touchScale;
+                    _xboxButtons[7].NormPos = xc.TryGetValue("btn_rb", out Vector2 prb) ? prb : MapToSafeArea(0.880f, 0.248f, sx, sy, sw, sh);
+                    _xboxButtons[7].WidthFrac = 0.165f * _touchScale; _xboxButtons[7].HeightFrac = 0.075f * _touchScale;
+
+                    float mw = 0.100f * _touchScale, mh = 0.064f * _touchScale;
+                    _xboxButtons[8].NormPos  = xc.TryGetValue("btn_view",  out Vector2 pv) ? pv : MapToSafeArea(0.390f, 0.082f, sx, sy, sw, sh); _xboxButtons[8].WidthFrac = mw; _xboxButtons[8].HeightFrac = mh;
+                    _xboxButtons[9].NormPos  = xc.TryGetValue("btn_quick", out Vector2 pq) ? pq : MapToSafeArea(0.500f, 0.082f, sx, sy, sw, sh); _xboxButtons[9].WidthFrac = mw; _xboxButtons[9].HeightFrac = mh;
+                    _xboxButtons[10].NormPos = xc.TryGetValue("btn_menu",  out Vector2 pm2) ? pm2 : MapToSafeArea(0.610f, 0.082f, sx, sy, sw, sh); _xboxButtons[10].WidthFrac = mw; _xboxButtons[10].HeightFrac = mh;
+                }
+                else
+                {
+                    _xboxStickNormPos = xc.TryGetValue("stick", out Vector2 xs) ? xs : MapToSafeArea(0.125f, 0.720f, sx, sy, sw, sh);
+                    _xboxStickRadiusFrac = 0.130f * _touchScale;
+                    _xboxDpadNormPos = xc.TryGetValue("dpad", out Vector2 xd) ? xd : MapToSafeArea(0.275f, 0.805f, sx, sy, sw, sh);
+                    _xboxDpadRadiusFrac = 0.095f * _touchScale;
+
+                    float fr = 0.068f * _touchScale;
+                    _xboxButtons[0].NormPos = xc.TryGetValue("btn_y", out Vector2 py) ? py : MapToSafeArea(0.855f, 0.575f, sx, sy, sw, sh); _xboxButtons[0].RadiusFrac = fr;
+                    _xboxButtons[1].NormPos = xc.TryGetValue("btn_x", out Vector2 px) ? px : MapToSafeArea(0.773f, 0.720f, sx, sy, sw, sh); _xboxButtons[1].RadiusFrac = fr;
+                    _xboxButtons[2].NormPos = xc.TryGetValue("btn_b", out Vector2 pb) ? pb : MapToSafeArea(0.937f, 0.720f, sx, sy, sw, sh); _xboxButtons[2].RadiusFrac = fr;
+                    _xboxButtons[3].NormPos = xc.TryGetValue("btn_a", out Vector2 pa) ? pa : MapToSafeArea(0.855f, 0.865f, sx, sy, sw, sh); _xboxButtons[3].RadiusFrac = fr;
+
+                    _xboxButtons[4].NormPos = xc.TryGetValue("btn_lt", out Vector2 plt) ? plt : MapToSafeArea(0.095f, 0.145f, sx, sy, sw, sh);
+                    _xboxButtons[4].WidthFrac = 0.175f * _touchScale; _xboxButtons[4].HeightFrac = 0.088f * _touchScale;
+                    _xboxButtons[5].NormPos = xc.TryGetValue("btn_lb", out Vector2 plb) ? plb : MapToSafeArea(0.095f, 0.260f, sx, sy, sw, sh);
+                    _xboxButtons[5].WidthFrac = 0.175f * _touchScale; _xboxButtons[5].HeightFrac = 0.080f * _touchScale;
+                    _xboxButtons[6].NormPos = xc.TryGetValue("btn_rt", out Vector2 prt) ? prt : MapToSafeArea(0.905f, 0.145f, sx, sy, sw, sh);
+                    _xboxButtons[6].WidthFrac = 0.175f * _touchScale; _xboxButtons[6].HeightFrac = 0.088f * _touchScale;
+                    _xboxButtons[7].NormPos = xc.TryGetValue("btn_rb", out Vector2 prb) ? prb : MapToSafeArea(0.905f, 0.260f, sx, sy, sw, sh);
+                    _xboxButtons[7].WidthFrac = 0.175f * _touchScale; _xboxButtons[7].HeightFrac = 0.080f * _touchScale;
+
+                    float mw = 0.105f * _touchScale, mh = 0.068f * _touchScale;
+                    _xboxButtons[8].NormPos  = xc.TryGetValue("btn_view",  out Vector2 pv) ? pv : MapToSafeArea(0.420f, 0.085f, sx, sy, sw, sh); _xboxButtons[8].WidthFrac = mw; _xboxButtons[8].HeightFrac = mh;
+                    _xboxButtons[9].NormPos  = xc.TryGetValue("btn_quick", out Vector2 pq) ? pq : MapToSafeArea(0.500f, 0.085f, sx, sy, sw, sh); _xboxButtons[9].WidthFrac = mw; _xboxButtons[9].HeightFrac = mh;
+                    _xboxButtons[10].NormPos = xc.TryGetValue("btn_menu",  out Vector2 pm2) ? pm2 : MapToSafeArea(0.580f, 0.085f, sx, sy, sw, sh); _xboxButtons[10].WidthFrac = mw; _xboxButtons[10].HeightFrac = mh;
+                }
             }
         }
 
@@ -893,10 +1054,12 @@ namespace PaisCoronario.AndroidPort
 
         private bool IsTouchActionHeld(int actionId)
         {
-            if (actionId < 0 || _buttons == null) return false;
-            for (int i = 0; i < _buttons.Length; i++)
+            if (actionId < 0) return false;
+            TouchBtn[] list = (_touchStyle == 1 && _xboxButtons != null) ? _xboxButtons : _buttons;
+            if (list == null) return false;
+            for (int i = 0; i < list.Length; i++)
             {
-                if (_buttons[i].Held && (_buttons[i].ActionId == actionId || _buttons[i].SecondaryActionId == actionId))
+                if (list[i].Held && (list[i].ActionId == actionId || list[i].SecondaryActionId == actionId))
                 {
                     return true;
                 }
@@ -1004,6 +1167,12 @@ namespace PaisCoronario.AndroidPort
             if ((pEffective & BIT_DPAD_UP) != 0) dy = 1f;
             else if ((pEffective & BIT_DPAD_DOWN) != 0) dy = -1f;
 
+            if (_touchStyle == 1 && _dpadFingerId != -1)
+            {
+                if (Mathf.Abs(_dpadValue.x) > 0.1f) dx = _dpadValue.x;
+                if (Mathf.Abs(_dpadValue.y) > 0.1f) dy = _dpadValue.y;
+            }
+
             bool bA = (pEffective & BIT_A) != 0 || jA;
             bool bB = (pEffective & BIT_B) != 0 || jB;
             bool bX = (pEffective & BIT_X) != 0 || jX;
@@ -1020,13 +1189,17 @@ namespace PaisCoronario.AndroidPort
                 _aimToggle = false;
             }
 
-            // Touch combat helpers: Aim (red crosshair) is a tap toggle; Shoot (revolver) & Reload only act while aiming
-            bool touchAim = _aimToggle;
-            bool touchShoot = IsTouchActionHeld(20);
-            bool touchReload = IsTouchActionHeld(22);
-            // Disparo y recarga solo actúan apuntando; nunca levantan el arma por su cuenta
-            bool touchFireNow = touchShoot && touchAim;
-            bool touchReloadNow = touchReload && touchAim;
+            bool xboxMode = (_touchStyle == 1);
+            bool tUp = IsTouchActionHeld(0);
+            bool tDown = IsTouchActionHeld(2);
+            bool tLeft = IsTouchActionHeld(3);
+            bool tRight = IsTouchActionHeld(4);
+            bool tStart = IsTouchActionHeld(5);
+            bool tSelect = IsTouchActionHeld(6);
+            bool tR1 = IsTouchActionHeld(7);
+            bool tL1 = IsTouchActionHeld(8);
+            bool tR2 = IsTouchActionHeld(9);
+            bool tL2 = IsTouchActionHeld(10);
 
             // Physical gamepad combat helpers matching UIButtonIcon.cs 100%:
             bool classicCombat = AndroidPortBootstrap.GetCombatControlsClassic();
@@ -1035,6 +1208,26 @@ namespace PaisCoronario.AndroidPort
             bool padShoot = classicCombat ? (swappedSR ? bB : bA) : (swappedSR ? bR2 : bR1);
             bool padReload = classicCombat ? (swappedSR ? bA : bB) : (swappedSR ? bR1 : bR2);
 
+            bool touchAim;
+            bool touchFireNow;
+            bool touchReloadNow;
+            if (xboxMode)
+            {
+                // Modo mando Xbox: LT apunta (mantener o toque corto), y RB/RT (o A/B en clásico) disparan/recargan
+                touchAim = tL2 || _aimToggle;
+                bool xbShoot = classicCombat ? (swappedSR ? tDown : tRight) : (swappedSR ? tR2 : tR1);
+                bool xbReload = classicCombat ? (swappedSR ? tRight : tDown) : (swappedSR ? tR1 : tR2);
+                touchFireNow = touchAim && xbShoot;
+                touchReloadNow = touchAim && xbReload;
+            }
+            else
+            {
+                // Modo Crow Country: botones dedicados de combate (Apuntar alternable + Disparar + Recargar)
+                touchAim = _aimToggle;
+                touchFireNow = IsTouchActionHeld(20) && touchAim;
+                touchReloadNow = IsTouchActionHeld(22) && touchAim;
+            }
+
             // Respect device button letters matching Crow Country's official icon sheets:
             // Xbox (2) / PS (1): Up=Y/△, Left=X/□, Right(confirm)=A/×, Down(cancel/run)=B/○
             // Nintendo (4):      Up=X,   Left=Y,   Right(confirm)=A,   Down(cancel/run)=B
@@ -1042,9 +1235,9 @@ namespace PaisCoronario.AndroidPort
             bool upBtn = isNintendoLayout ? bX : bY;
             bool leftBtn = isNintendoLayout ? bY : bX;
 
-            // El táctil envía también el botón que enviaría el mando según el esquema de combate
-            bool touchConfirm = classicCombat && (swappedSR ? touchReloadNow : touchFireNow);
-            bool touchCancel = classicCombat && (swappedSR ? touchFireNow : touchReloadNow);
+            // El táctil en modo Crow envía también el botón que enviaría el mando según el esquema de combate
+            bool touchConfirm = !xboxMode && classicCombat && (swappedSR ? touchReloadNow : touchFireNow);
+            bool touchCancel = !xboxMode && classicCombat && (swappedSR ? touchFireNow : touchReloadNow);
 
             _frameAxes[0] = lx;
             _frameAxes[1] = ly;
@@ -1053,21 +1246,21 @@ namespace PaisCoronario.AndroidPort
             _frameAxes[4] = dx;
             _frameAxes[5] = dy;
 
-            _frameButtons[0] = upBtn || IsTouchActionHeld(0);                                          // Up Button (Walk back / Crowbar)
-            _frameButtons[1] = bB || IsTouchActionHeld(2) || touchCancel;                                             // Down Button (Cancel / Hold to Run / Quick Turn)
-            _frameButtons[2] = leftBtn || IsTouchActionHeld(3);                                        // Left Button (Flashlight / Grenade)
-            _frameButtons[3] = bA || IsTouchActionHeld(4) || touchConfirm;                                             // Right Button (Confirm / Interact / Use)
-            _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || IsTouchActionHeld(5);        // Start Button (Pause)
-            _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || IsTouchActionHeld(6);      // Middle Button (Map)
-            _frameButtons[6] = (bR1 && !padRaise) || IsTouchActionHeld(7);                             // R Button (Map / Exit Inventory)
-            _frameButtons[7] = bL1 || IsTouchActionHeld(8);                                            // L Button (Inventory / Switch Weapon)
-            _frameButtons[8] = (bR2 && !padRaise) || IsTouchActionHeld(9);                             // R2 Button (Run shoulder)
-            _frameButtons[9] = bL2 || IsTouchActionHeld(10) || (touchAim && !classicCombat);                                           // L2 Button
-            _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                     // L3
-            _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                     // R3
-            _frameButtons[12] = (padRaise && padShoot) || touchFireNow;                                // Combat Shoot
-            _frameButtons[13] = padRaise || touchAim;                                            // Combat Raise
-            _frameButtons[14] = (padRaise && padReload) || touchReloadNow;                             // Combat Reload
+            _frameButtons[0] = upBtn || tUp;                                                      // Up Button (Walk back / Medkit / Crowbar)
+            _frameButtons[1] = bB || tDown || touchCancel;                                        // Down Button (Cancel / Hold to Run / Quick Turn)
+            _frameButtons[2] = leftBtn || tLeft;                                                  // Left Button (Flashlight / Grenade)
+            _frameButtons[3] = bA || tRight || touchConfirm;                                      // Right Button (Confirm / Interact / Use)
+            _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || tStart;                 // Start Button (Pause)
+            _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || tSelect;              // Middle Button (Map)
+            _frameButtons[6] = (bR1 && !padRaise) || (tR1 && !(xboxMode && touchAim && !swappedSR)); // R Button
+            _frameButtons[7] = bL1 || tL1;                                                        // L Button (Inventory / Switch Weapon)
+            _frameButtons[8] = (bR2 && !padRaise) || (tR2 && !(xboxMode && touchAim && swappedSR));  // R2 Button
+            _frameButtons[9] = bL2 || tL2 || (!xboxMode && touchAim && !classicCombat);           // L2 Button
+            _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                // L3
+            _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                // R3
+            _frameButtons[12] = (padRaise && padShoot) || touchFireNow;                           // Combat Shoot
+            _frameButtons[13] = padRaise || touchAim;                                             // Combat Raise
+            _frameButtons[14] = (padRaise && padReload) || touchReloadNow;                        // Combat Reload
         }
 
         private void OnInputSourceUpdate()
@@ -1251,37 +1444,97 @@ namespace PaisCoronario.AndroidPort
             return Vector2.Distance(guiPos, bc) <= br * 1.15f;
         }
 
+        private static void UpdateDpadFromPos(Vector2 guiPos, Vector2 center, float radius, ref Vector2 outVal, ref int prevMask)
+        {
+            Vector2 d = guiPos - center;
+            float mag = d.magnitude;
+            if (mag < radius * 0.24f)
+            {
+                outVal = Vector2.zero;
+                prevMask = 0;
+                return;
+            }
+            float dx = d.x / mag;
+            float dy = -d.y / mag;
+            float vx = dx > 0.38f ? 1f : (dx < -0.38f ? -1f : 0f);
+            float vy = dy > 0.38f ? 1f : (dy < -0.38f ? -1f : 0f);
+            int mask = (vx > 0f ? 1 : 0) | (vx < 0f ? 2 : 0) | (vy > 0f ? 4 : 0) | (vy < 0f ? 8 : 0);
+            if (mask != prevMask && mask != 0)
+            {
+                AndroidHaptics.Vibrate(0.22f, 0.025f, 0);
+            }
+            prevMask = mask;
+            outVal = new Vector2(vx, vy);
+        }
+
         private void ProcessTouches()
         {
             float w = Screen.width;
             float h = Screen.height;
             float minDim = Mathf.Min(w, h);
+            bool xboxMode = (_touchStyle == 1 && _xboxButtons != null);
+            TouchBtn[] activeBtns = xboxMode ? _xboxButtons : _buttons;
+            bool[] activeSeen = xboxMode ? _xboxBtnSeen : _btnSeen;
 
-            Vector2 stickDefault = new Vector2(w * _stickNormPos.x, h * _stickNormPos.y);
-            float stickRadius = minDim * _stickRadiusFrac;
+            Vector2 stickDefault = new Vector2(w * (xboxMode ? _xboxStickNormPos.x : _stickNormPos.x),
+                                               h * (xboxMode ? _xboxStickNormPos.y : _stickNormPos.y));
+            float stickRadius = minDim * (xboxMode ? _xboxStickRadiusFrac : _stickRadiusFrac);
+            Vector2 dpadCenter = new Vector2(w * _xboxDpadNormPos.x, h * _xboxDpadNormPos.y);
+            float dpadRadius = minDim * _xboxDpadRadiusFrac;
 
             if (!_touchVisible)
             {
                 _stickFingerId = -1;
                 _stickValue = Vector2.zero;
+                _dpadFingerId = -1;
+                _dpadValue = Vector2.zero;
+                _dpadHapticMask = 0;
                 _camFingerId = -1;
                 _touchCamRX = 0f;
                 _touchCamSmoothRX = 0f;
                 _aimToggle = false;
                 _aimWasDown = false;
-                for (int i = 0; i < _buttons.Length; i++)
+                _xbLtDownTime = -1f;
+                _xbLtUsedCombo = false;
+                _xbLtWasHeld = false;
+                if (_buttons != null)
                 {
-                    _buttons[i].WasHeld = false;
-                    _buttons[i].Held = false;
-                    _buttons[i].FingerId = -1;
+                    for (int i = 0; i < _buttons.Length; i++)
+                    {
+                        _buttons[i].WasHeld = false; _buttons[i].Held = false; _buttons[i].FingerId = -1;
+                    }
+                }
+                if (_xboxButtons != null)
+                {
+                    for (int i = 0; i < _xboxButtons.Length; i++)
+                    {
+                        _xboxButtons[i].WasHeld = false; _xboxButtons[i].Held = false; _xboxButtons[i].FingerId = -1;
+                    }
                 }
                 return;
             }
 
+            // Limpia el otro juego de botones si se cambió de estilo en caliente
+            TouchBtn[] otherBtns = xboxMode ? _buttons : _xboxButtons;
+            if (otherBtns != null)
+            {
+                for (int i = 0; i < otherBtns.Length; i++)
+                {
+                    otherBtns[i].WasHeld = false; otherBtns[i].Held = false; otherBtns[i].FingerId = -1;
+                }
+            }
+            if (!xboxMode)
+            {
+                _dpadFingerId = -1;
+                _dpadValue = Vector2.zero;
+                _dpadHapticMask = 0;
+            }
+
             bool stickSeen = false;
+            bool dpadSeen = false;
             bool camSeen = false;
             bool camMovedThisFrame = false;
-            Array.Clear(_btnSeen, 0, _btnSeen.Length);
+            Array.Clear(activeSeen, 0, activeSeen.Length);
             bool openQuickMenu = false;
 
             for (int t = 0; t < Input.touchCount; t++)
@@ -1292,24 +1545,32 @@ namespace PaisCoronario.AndroidPort
                 if (touch.phase == TouchPhase.Began)
                 {
                     bool claimed = false;
-                    for (int i = 0; i < _buttons.Length; i++)
+                    for (int i = 0; i < activeBtns.Length; i++)
                     {
-                        if (_buttons[i].FingerId == -1 && HitTestButton(_buttons[i], guiPos, w, h, minDim))
+                        if (activeBtns[i].FingerId == -1 && HitTestButton(activeBtns[i], guiPos, w, h, minDim))
                         {
-                            _buttons[i].FingerId = touch.fingerId;
-                            _buttons[i].Held = true;
-                            _btnSeen[i] = true;
+                            activeBtns[i].FingerId = touch.fingerId;
+                            activeBtns[i].Held = true;
+                            activeSeen[i] = true;
                             claimed = true;
-                            if (!_buttons[i].WasHeld)
+                            if (!activeBtns[i].WasHeld)
                             {
-                                AndroidHaptics.Vibrate(0.38f, 0.045f, 0);
-                                if (_buttons[i].IsQuickMenu)
+                                AndroidHaptics.Vibrate(0.32f, 0.038f, 0);
+                                if (activeBtns[i].IsQuickMenu)
                                 {
                                     openQuickMenu = true;
                                 }
                             }
                             break;
                         }
+                    }
+                    if (!claimed && xboxMode && _dpadFingerId == -1
+                        && Vector2.Distance(guiPos, dpadCenter) <= dpadRadius * 1.15f)
+                    {
+                        _dpadFingerId = touch.fingerId;
+                        dpadSeen = true;
+                        claimed = true;
+                        UpdateDpadFromPos(guiPos, dpadCenter, dpadRadius, ref _dpadValue, ref _dpadHapticMask);
                     }
                     if (!claimed && _stickFingerId == -1 && Vector2.Distance(guiPos, stickDefault) <= stickRadius * 1.15f)
                     {
@@ -1335,6 +1596,11 @@ namespace PaisCoronario.AndroidPort
                         Vector2 clamped = Vector2.ClampMagnitude(delta, stickRadius) / stickRadius;
                         _stickValue = new Vector2(clamped.x, -clamped.y);
                     }
+                    if (xboxMode && touch.fingerId == _dpadFingerId)
+                    {
+                        dpadSeen = true;
+                        UpdateDpadFromPos(guiPos, dpadCenter, dpadRadius, ref _dpadValue, ref _dpadHapticMask);
+                    }
                     if (touch.fingerId == _camFingerId)
                     {
                         camSeen = true;
@@ -1347,12 +1613,12 @@ namespace PaisCoronario.AndroidPort
                             camMovedThisFrame = true;
                         }
                     }
-                    for (int i = 0; i < _buttons.Length; i++)
+                    for (int i = 0; i < activeBtns.Length; i++)
                     {
-                        if (_buttons[i].FingerId == touch.fingerId)
+                        if (activeBtns[i].FingerId == touch.fingerId)
                         {
-                            _btnSeen[i] = true;
-                            _buttons[i].Held = true;
+                            activeSeen[i] = true;
+                            activeBtns[i].Held = true;
                         }
                     }
                 }
@@ -1362,6 +1628,12 @@ namespace PaisCoronario.AndroidPort
             {
                 _stickFingerId = -1;
                 _stickValue = Vector2.zero;
+            }
+            if (!dpadSeen)
+            {
+                _dpadFingerId = -1;
+                _dpadValue = Vector2.zero;
+                _dpadHapticMask = 0;
             }
             if (!camSeen)
             {
@@ -1376,20 +1648,50 @@ namespace PaisCoronario.AndroidPort
             _touchCamSmoothRX = Mathf.Lerp(_touchCamSmoothRX, _touchCamRX, smoothRate);
             if (!camSeen && Mathf.Abs(_touchCamSmoothRX) < 0.02f) _touchCamSmoothRX = 0f;
 
-            for (int i = 0; i < _buttons.Length; i++)
+            for (int i = 0; i < activeBtns.Length; i++)
             {
-                if (!_btnSeen[i])
+                if (!activeSeen[i])
                 {
-                    _buttons[i].FingerId = -1;
-                    _buttons[i].Held = false;
+                    activeBtns[i].FingerId = -1;
+                    activeBtns[i].Held = false;
                 }
-                _buttons[i].WasHeld = _buttons[i].Held;
+                activeBtns[i].WasHeld = activeBtns[i].Held;
             }
 
-            // Apuntar: cada pulsación alterna el estado; sigue al botón asignado a Combat Raise (21)
-            bool aimDown = IsTouchActionHeld(21);
-            if (aimDown && !_aimWasDown) _aimToggle = !_aimToggle;
-            _aimWasDown = aimDown;
+            if (xboxMode)
+            {
+                // LT en Xbox: mantener apunta y soltar baja; un toque corto (<0.28s) sin disparar alterna apuntado fijo
+                bool ltHeld = IsTouchActionHeld(10);
+                if (ltHeld && !_xbLtWasHeld)
+                {
+                    _xbLtDownTime = Time.unscaledTime;
+                    _xbLtUsedCombo = false;
+                }
+                if (ltHeld && (IsTouchActionHeld(7) || IsTouchActionHeld(9)))
+                {
+                    _xbLtUsedCombo = true;
+                }
+                if (!ltHeld && _xbLtWasHeld)
+                {
+                    if (_xbLtDownTime >= 0f && !_xbLtUsedCombo && (Time.unscaledTime - _xbLtDownTime) < 0.28f)
+                    {
+                        _aimToggle = !_aimToggle;
+                    }
+                    else if (_aimToggle && _xbLtUsedCombo)
+                    {
+                        _aimToggle = false;
+                    }
+                    _xbLtDownTime = -1f;
+                }
+                _xbLtWasHeld = ltHeld;
+            }
+            else
+            {
+                // Apuntar: cada pulsación alterna el estado; sigue al botón asignado a Combat Raise (21)
+                bool aimDown = IsTouchActionHeld(21);
+                if (aimDown && !_aimWasDown) _aimToggle = !_aimToggle;
+                _aimWasDown = aimDown;
+            }
 
             if (openQuickMenu)
             {
@@ -1455,40 +1757,475 @@ namespace PaisCoronario.AndroidPort
             return tex;
         }
 
+        private static float SdSegment(float px, float py, float ax, float ay, float bx, float by)
+        {
+            float pax = px - ax, pay = py - ay;
+            float bax = bx - ax, bay = by - ay;
+            float denom = bax * bax + bay * bay;
+            float h = denom > 1e-6f ? Mathf.Clamp01((pax * bax + pay * bay) / denom) : 0f;
+            float dx = pax - bax * h, dy = pay - bay * h;
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static float SdBox(float px, float py, float hw, float hh, float r)
+        {
+            float qx = Mathf.Abs(px) - hw + r;
+            float qy = Mathf.Abs(py) - hh + r;
+            float ox = Mathf.Max(qx, 0f), oy = Mathf.Max(qy, 0f);
+            return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
+        }
+
+        private static float SdRing(float px, float py, float r, float halfThick)
+        {
+            return Mathf.Abs(Mathf.Sqrt(px * px + py * py) - r) - halfThick;
+        }
+
+        private static float SdTriangle(float px, float py, float ax, float ay, float bx, float by, float cx, float cy)
+        {
+            float e0x = bx - ax, e0y = by - ay, e1x = cx - bx, e1y = cy - by, e2x = ax - cx, e2y = ay - cy;
+            float v0x = px - ax, v0y = py - ay, v1x = px - bx, v1y = py - by, v2x = px - cx, v2y = py - cy;
+            float pq0 = Mathf.Clamp01((v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y));
+            float pq1 = Mathf.Clamp01((v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y));
+            float pq2 = Mathf.Clamp01((v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y));
+            float d0 = (v0x - e0x * pq0) * (v0x - e0x * pq0) + (v0y - e0y * pq0) * (v0y - e0y * pq0);
+            float d1 = (v1x - e1x * pq1) * (v1x - e1x * pq1) + (v1y - e1y * pq1) * (v1y - e1y * pq1);
+            float d2 = (v2x - e2x * pq2) * (v2x - e2x * pq2) + (v2y - e2y * pq2) * (v2y - e2y * pq2);
+            float s = Mathf.Sign(e0x * e2y - e0y * e2x);
+            float s0 = s * (v0x * e0y - v0y * e0x);
+            float s1 = s * (v1x * e1y - v1y * e1x);
+            float s2 = s * (v2x * e2y - v2y * e2x);
+            float d = Mathf.Sqrt(Mathf.Min(d0, Mathf.Min(d1, d2)));
+            float m = Mathf.Min(s0, Mathf.Min(s1, s2));
+            return m > 0f ? -d : d;
+        }
+
+        private static float GlyphCharSd(char ch, float x, float y, float t)
+        {
+            // Normalizado en caja [-0.55..0.55] x [-0.7..0.7] (y positivo hacia arriba)
+            float d = 10f;
+            switch (ch)
+            {
+                case 'A':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.44f, -0.62f, 0f, 0.64f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, 0.44f, -0.62f, 0f, 0.64f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.26f, -0.18f, 0.26f, -0.18f) - t * 0.92f);
+                    break;
+                case 'B':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.36f, -0.60f, -0.36f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.36f, 0.60f, 0.08f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.36f, 0.02f, 0.12f, 0.02f) - t * 0.94f);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.36f, -0.60f, 0.12f, -0.60f) - t);
+                    float bTop = SdRing(x - 0.08f, y - 0.31f, 0.29f, t);
+                    if (x < 0.08f) bTop = 10f;
+                    float bBot = SdRing(x - 0.12f, y + 0.29f, 0.31f, t);
+                    if (x < 0.12f) bBot = 10f;
+                    d = Mathf.Min(d, Mathf.Min(bTop, bBot));
+                    break;
+                case 'X':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.42f, -0.60f, 0.42f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, 0.42f, -0.60f, -0.42f, 0.60f) - t);
+                    break;
+                case 'Y':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.44f, 0.60f, 0f, 0.0f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, 0.44f, 0.60f, 0f, 0.0f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, 0f, 0.0f, 0f, -0.62f) - t);
+                    break;
+                case 'L':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.30f, 0.60f, -0.30f, -0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.30f, -0.60f, 0.36f, -0.60f) - t);
+                    break;
+                case 'R':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.34f, -0.60f, -0.34f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.34f, 0.60f, 0.08f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, -0.34f, 0.02f, 0.08f, 0.02f) - t * 0.94f);
+                    float rLoop = SdRing(x - 0.08f, y - 0.31f, 0.29f, t);
+                    if (x < 0.08f) rLoop = 10f;
+                    d = Mathf.Min(d, rLoop);
+                    d = Mathf.Min(d, SdSegment(x, y, 0.02f, 0.02f, 0.38f, -0.60f) - t);
+                    break;
+                case 'T':
+                    d = Mathf.Min(d, SdSegment(x, y, -0.44f, 0.60f, 0.44f, 0.60f) - t);
+                    d = Mathf.Min(d, SdSegment(x, y, 0f, 0.60f, 0f, -0.60f) - t);
+                    break;
+            }
+            return d;
+        }
+
+        private static Texture2D MakeXboxFaceButtonTex(char letter, Color accent)
+        {
+            const int size = 192;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var cols = new Color32[size * size];
+            float half = (size - 1) * 0.5f;
+            float rMax = half * 0.86f;
+            float aa = 1.6f;
+
+            for (int y = 0; y < size; y++)
+            {
+                // y=0 es abajo en Texture2D
+                float ny = (y - half) / rMax;
+                float vTop = (float)y / (size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x - half) / rMax;
+                    float px = x - half;
+                    float py = y - half;
+                    float d = Mathf.Sqrt(px * px + py * py);
+                    float dSh = Mathf.Sqrt(px * px + (py + 5f) * (py + 5f));
+
+                    // Sombra exterior suave
+                    float shadowA = Mathf.Clamp01(1f - (dSh - rMax * 0.90f) / 14f) * 0.46f;
+                    float r = 0f, g = 0f, b = 0f, a = shadowA;
+
+                    // Cuerpo en cristal ahumado 3D
+                    float fillA = Mathf.Clamp01((rMax - d) / aa);
+                    if (fillA > 0f)
+                    {
+                        float dome = Mathf.Clamp01(1f - d / rMax);
+                        float br = Mathf.Lerp(20f, 52f, vTop) + accent.r * 28f * (0.45f + 0.55f * dome);
+                        float bg = Mathf.Lerp(23f, 58f, vTop) + accent.g * 28f * (0.45f + 0.55f * dome);
+                        float bb = Mathf.Lerp(30f, 68f, vTop) + accent.b * 28f * (0.45f + 0.55f * dome);
+
+                        // Brillo superior sutil tipo lente
+                        float hiD = Mathf.Sqrt((nx * 1.1f) * (nx * 1.1f) + ((ny - 0.56f) * 2.2f) * ((ny - 0.56f) * 2.2f));
+                        float hi = Mathf.Clamp01(1f - hiD / 0.85f) * 0.14f;
+                        br = Mathf.Lerp(br, 255f, hi);
+                        bg = Mathf.Lerp(bg, 255f, hi);
+                        bb = Mathf.Lerp(bb, 255f, hi);
+
+                        float ba = Mathf.Lerp(0.84f, 0.72f, vTop);
+                        float outA = ba * fillA + a * (1f - fillA);
+                        if (outA > 0.001f)
+                        {
+                            r = (br * ba * fillA + r * a * (1f - fillA)) / outA;
+                            g = (bg * ba * fillA + g * a * (1f - fillA)) / outA;
+                            b = (bb * ba * fillA + b * a * (1f - fillA)) / outA;
+                        }
+                        a = outA;
+                    }
+
+                    // Anillo biselado fino con acento Xbox
+                    float ringDist = Mathf.Abs(d - (rMax - 3.2f));
+                    float ringA = Mathf.Clamp01((2.2f - ringDist) / aa) * 0.78f;
+                    if (ringA > 0f)
+                    {
+                        float rr = Mathf.Lerp(175f, accent.r * 255f, 0.80f);
+                        float rg = Mathf.Lerp(182f, accent.g * 255f, 0.80f);
+                        float rb = Mathf.Lerp(192f, accent.b * 255f, 0.80f);
+                        float outA = ringA + a * (1f - ringA);
+                        if (outA > 0.001f)
+                        {
+                            r = (rr * ringA + r * a * (1f - ringA)) / outA;
+                            g = (rg * ringA + g * a * (1f - ringA)) / outA;
+                            b = (rb * ringA + b * a * (1f - ringA)) / outA;
+                        }
+                        a = outA;
+                    }
+
+                    // Glifo SDF antialias con ligera sombra
+                    float gScale = 0.56f;
+                    float gSdSh = GlyphCharSd(letter, nx / gScale, (ny + 0.055f) / gScale, 0.145f) * gScale * rMax;
+                    float gShA = Mathf.Clamp01((1.2f - gSdSh) / 1.8f) * 0.60f;
+                    if (gShA > 0f)
+                    {
+                        r *= (1f - gShA);
+                        g *= (1f - gShA);
+                        b *= (1f - gShA);
+                        a = Mathf.Max(a, gShA);
+                    }
+                    float gSd = GlyphCharSd(letter, nx / gScale, ny / gScale, 0.135f) * gScale * rMax;
+                    float gA = Mathf.Clamp01((1.0f - gSd) / 1.35f);
+                    if (gA > 0f)
+                    {
+                        float gr = accent.r * 255f;
+                        float gg = accent.g * 255f;
+                        float gb = accent.b * 255f;
+                        r = Mathf.Lerp(r, gr, gA);
+                        g = Mathf.Lerp(g, gg, gA);
+                        b = Mathf.Lerp(b, gb, gA);
+                        a = Mathf.Max(a, gA);
+                    }
+
+                    cols[y * size + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        private static Texture2D MakeXboxCapsuleTex(string code)
+        {
+            const int pw = 192, ph = 96;
+            var tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false);
+            var cols = new Color32[pw * ph];
+            float cx = (pw - 1) * 0.5f, cy = (ph - 1) * 0.5f;
+            float hw = pw * 0.44f, hh = ph * 0.40f, cr = hh;
+            float aa = 1.5f;
+
+            for (int y = 0; y < ph; y++)
+            {
+                float py = y - cy;
+                float vTop = (float)y / (ph - 1);
+                for (int x = 0; x < pw; x++)
+                {
+                    float px = x - cx;
+                    float sdf = SdBox(px, py, hw, hh, cr);
+                    float shSdf = SdBox(px, py + 3.5f, hw, hh, cr);
+                    float shadowA = Mathf.Clamp01(1f - shSdf / 10f) * 0.42f;
+                    float r = 0f, g = 0f, b = 0f, a = shadowA;
+
+                    float fillA = Mathf.Clamp01((-sdf) / aa);
+                    if (fillA > 0f)
+                    {
+                        float br = Mathf.Lerp(18f, 54f, vTop);
+                        float bg = Mathf.Lerp(22f, 60f, vTop);
+                        float bb = Mathf.Lerp(29f, 72f, vTop);
+                        float ba = Mathf.Lerp(0.80f, 0.68f, vTop);
+                        float outA = ba * fillA + a * (1f - fillA);
+                        if (outA > 0.001f)
+                        {
+                            r = (br * ba * fillA + r * a * (1f - fillA)) / outA;
+                            g = (bg * ba * fillA + g * a * (1f - fillA)) / outA;
+                            b = (bb * ba * fillA + b * a * (1f - fillA)) / outA;
+                        }
+                        a = outA;
+                    }
+
+                    float rimA = Mathf.Clamp01((1.6f - Mathf.Abs(sdf + 1.8f)) / aa) * 0.68f;
+                    if (rimA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 224f, rimA);
+                        g = Mathf.Lerp(g, 232f, rimA);
+                        b = Mathf.Lerp(b, 242f, rimA);
+                        a = Mathf.Max(a, rimA);
+                    }
+
+                    // Icono vectorial o 2 letras (LB/LT/RB/RT)
+                    float gSd = 10f;
+                    Color gCol = new Color(0.95f, 0.96f, 0.98f, 1f);
+                    if (code == "VIEW")
+                    {
+                        float s = ph * 0.20f;
+                        float back = Mathf.Abs(SdBox(px + s * 0.36f, py - s * 0.30f, s * 0.72f, s * 0.62f, 2f)) - 2.3f;
+                        float frontFill = SdBox(px - s * 0.36f, py + s * 0.30f, s * 0.72f, s * 0.62f, 2f);
+                        float frontRim = Mathf.Abs(frontFill) - 2.3f;
+                        if (frontFill < 0f)
+                        {
+                            r = 28f; g = 33f; b = 42f;
+                            gSd = frontRim;
+                        }
+                        else
+                        {
+                            gSd = Mathf.Min(back, frontRim);
+                        }
+                    }
+                    else if (code == "MENU")
+                    {
+                        float hwBar = ph * 0.24f, gap = ph * 0.16f, bt = 2.6f;
+                        gSd = Mathf.Min(SdSegment(px, py, -hwBar, gap, hwBar, gap) - bt,
+                              Mathf.Min(SdSegment(px, py, -hwBar, 0f, hwBar, 0f) - bt,
+                                        SdSegment(px, py, -hwBar, -gap, hwBar, -gap) - bt));
+                    }
+                    else if (code == "QUICK")
+                    {
+                        gCol = new Color(0.96f, 0.83f, 0.50f, 1f);
+                        float s = ph * 0.18f;
+                        gSd = SdRing(px, py, s * 0.82f, 2.7f);
+                        for (int k = 0; k < 8; k++)
+                        {
+                            float ang = k * Mathf.PI * 0.25f;
+                            float ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+                            gSd = Mathf.Min(gSd, SdSegment(px, py, ca * s * 0.90f, sa * s * 0.90f, ca * s * 1.28f, sa * s * 1.28f) - 2.6f);
+                        }
+                    }
+                    else if (code.Length == 2)
+                    {
+                        float sc = ph * 0.30f;
+                        float d0 = GlyphCharSd(code[0], (px + sc * 0.62f) / sc, py / sc, 0.14f) * sc;
+                        float d1 = GlyphCharSd(code[1], (px - sc * 0.62f) / sc, py / sc, 0.14f) * sc;
+                        gSd = Mathf.Min(d0, d1);
+                    }
+
+                    float gA = Mathf.Clamp01((1.0f - gSd) / 1.3f);
+                    if (gA > 0f)
+                    {
+                        r = Mathf.Lerp(r, gCol.r * 255f, gA);
+                        g = Mathf.Lerp(g, gCol.g * 255f, gA);
+                        b = Mathf.Lerp(b, gCol.b * 255f, gA);
+                        a = Mathf.Max(a, gA);
+                    }
+
+                    cols[y * pw + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        private static Texture2D MakeXboxDpadTex()
+        {
+            const int size = 192;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var cols = new Color32[size * size];
+            float c = (size - 1) * 0.5f;
+            float rMax = c * 0.90f;
+            float armW = rMax * 0.31f;
+            float armL = rMax * 0.96f;
+            float cr = rMax * 0.16f;
+            float aa = 1.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                float py = y - c;
+                float vTop = (float)y / (size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x - c;
+                    float sdH = SdBox(px, py, armL, armW, cr);
+                    float sdV = SdBox(px, py, armW, armL, cr);
+                    float sdf = Mathf.Min(sdH, sdV);
+
+                    float shH = SdBox(px, py + 4f, armL, armW, cr);
+                    float shV = SdBox(px, py + 4f, armW, armL, cr);
+                    float shadowA = Mathf.Clamp01(1f - Mathf.Min(shH, shV) / 11f) * 0.44f;
+
+                    float r = 0f, g = 0f, b = 0f, a = shadowA;
+                    float fillA = Mathf.Clamp01((-sdf) / aa);
+                    if (fillA > 0f)
+                    {
+                        float br = Mathf.Lerp(20f, 54f, vTop);
+                        float bg = Mathf.Lerp(23f, 60f, vTop);
+                        float bb = Mathf.Lerp(30f, 72f, vTop);
+                        float ba = Mathf.Lerp(0.84f, 0.72f, vTop);
+                        float outA = ba * fillA + a * (1f - fillA);
+                        if (outA > 0.001f)
+                        {
+                            r = (br * ba * fillA + r * a * (1f - fillA)) / outA;
+                            g = (bg * ba * fillA + g * a * (1f - fillA)) / outA;
+                            b = (bb * ba * fillA + b * a * (1f - fillA)) / outA;
+                        }
+                        a = outA;
+                    }
+
+                    float rimA = Mathf.Clamp01((1.6f - Mathf.Abs(sdf + 1.8f)) / aa) * 0.62f;
+                    if (rimA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 222f, rimA);
+                        g = Mathf.Lerp(g, 230f, rimA);
+                        b = Mathf.Lerp(b, 240f, rimA);
+                        a = Mathf.Max(a, rimA);
+                    }
+
+                    // Hendidura central sutil
+                    float ctrDist = Mathf.Sqrt(px * px + py * py);
+                    float ctrRingA = Mathf.Clamp01((1.2f - Mathf.Abs(ctrDist - armW * 0.56f)) / aa) * 0.35f;
+                    if (ctrRingA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 210f, ctrRingA);
+                        g = Mathf.Lerp(g, 218f, ctrRingA);
+                        b = Mathf.Lerp(b, 228f, ctrRingA);
+                    }
+
+                    // Triángulos direccionales ▲ ▼ ◀ ▶
+                    float off = rMax * 0.64f;
+                    float ts = rMax * 0.135f;
+                    float tUp = SdTriangle(px, py, 0f, off + ts, -ts, off - ts * 0.65f, ts, off - ts * 0.65f);
+                    float tDn = SdTriangle(px, py, 0f, -off - ts, ts, -off + ts * 0.65f, -ts, -off + ts * 0.65f);
+                    float tLt = SdTriangle(px, py, -off - ts, 0f, -off + ts * 0.65f, -ts, -off + ts * 0.65f, ts);
+                    float tRt = SdTriangle(px, py, off + ts, 0f, off - ts * 0.65f, ts, off - ts * 0.65f, -ts);
+                    float triA = Mathf.Clamp01((0.9f - Mathf.Min(Mathf.Min(tUp, tDn), Mathf.Min(tLt, tRt))) / 1.25f) * 0.88f;
+                    if (triA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 238f, triA);
+                        g = Mathf.Lerp(g, 242f, triA);
+                        b = Mathf.Lerp(b, 248f, triA);
+                        a = Mathf.Max(a, triA);
+                    }
+
+                    cols[y * size + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
         private static Texture2D MakeXboxStickBaseTex(int size)
         {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             var cols = new Color32[size * size];
             float c = (size - 1) * 0.5f;
-            float rMax = c - 1.5f;
+            float rMax = c * 0.92f;
             float aa = 1.6f;
             for (int y = 0; y < size; y++)
             {
+                float vTop = (float)y / (size - 1);
                 for (int x = 0; x < size; x++)
                 {
                     float dx = x - c, dy = y - c;
                     float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float dSh = Mathf.Sqrt(dx * dx + (dy + 4f) * (dy + 4f));
+                    float shadowA = Mathf.Clamp01(1f - (dSh - rMax * 0.90f) / 12f) * 0.38f;
+                    float r = 0f, g = 0f, b = 0f, a = shadowA;
+
                     float fillA = Mathf.Clamp01((rMax - d) / aa);
-                    float ringA = Mathf.Clamp01((d - (rMax * 0.90f - aa)) / aa) * Mathf.Clamp01((rMax + aa - d) / aa);
-                    bool onTick = ((Mathf.Abs(dx) < 2.0f && d > rMax * 0.70f && d < rMax * 0.86f)
-                                || (Mathf.Abs(dy) < 2.0f && d > rMax * 0.70f && d < rMax * 0.86f));
-                    float tickA = onTick ? 0.52f : 0f;
-                    float r = 22f, g = 26f, b = 34f, a = fillA * 0.60f;
-                    if (tickA > 0f)
+                    if (fillA > 0f)
                     {
-                        r = Mathf.Lerp(r, 220f, tickA);
-                        g = Mathf.Lerp(g, 228f, tickA);
-                        b = Mathf.Lerp(b, 238f, tickA);
-                        a = Mathf.Max(a, tickA);
+                        float br = Mathf.Lerp(16f, 44f, vTop);
+                        float bg = Mathf.Lerp(19f, 50f, vTop);
+                        float bb = Mathf.Lerp(26f, 60f, vTop);
+                        float ba = Mathf.Lerp(0.68f, 0.50f, vTop);
+                        float outA = ba * fillA + a * (1f - fillA);
+                        if (outA > 0.001f)
+                        {
+                            r = (br * ba * fillA + r * a * (1f - fillA)) / outA;
+                            g = (bg * ba * fillA + g * a * (1f - fillA)) / outA;
+                            b = (bb * ba * fillA + b * a * (1f - fillA)) / outA;
+                        }
+                        a = outA;
                     }
-                    if (ringA > 0f)
+                    bool onTick = ((Mathf.Abs(dx) < 1.8f && d > rMax * 0.72f && d < rMax * 0.86f)
+                                || (Mathf.Abs(dy) < 1.8f && d > rMax * 0.72f && d < rMax * 0.86f));
+                    if (onTick)
                     {
-                        r = Mathf.Lerp(r, 204f, ringA);
-                        g = Mathf.Lerp(g, 212f, ringA);
-                        b = Mathf.Lerp(b, 224f, ringA);
-                        a = Mathf.Max(a, ringA * 0.92f);
+                        r = Mathf.Lerp(r, 230f, 0.36f);
+                        g = Mathf.Lerp(g, 236f, 0.36f);
+                        b = Mathf.Lerp(b, 244f, 0.36f);
+                        a = Mathf.Max(a, 0.36f);
                     }
-                    cols[y * size + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
+                    float rimA = Mathf.Clamp01((1.6f - Mathf.Abs(d - (rMax - 1.8f))) / aa) * 0.62f;
+                    if (rimA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 224f, rimA);
+                        g = Mathf.Lerp(g, 232f, rimA);
+                        b = Mathf.Lerp(b, 242f, rimA);
+                        a = Mathf.Max(a, rimA);
+                    }
+                    cols[y * size + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
                 }
             }
             tex.SetPixels32(cols);
@@ -1503,28 +2240,47 @@ namespace PaisCoronario.AndroidPort
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             var cols = new Color32[size * size];
             float c = (size - 1) * 0.5f;
-            float rMax = c - 1.5f;
+            float rMax = c * 0.90f;
             float aa = 1.6f;
             for (int y = 0; y < size; y++)
             {
+                float vTop = (float)y / (size - 1);
                 for (int x = 0; x < size; x++)
                 {
                     float dx = x - c, dy = y - c;
                     float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float dSh = Mathf.Sqrt(dx * dx + (dy + 3f) * (dy + 3f));
+                    float shadowA = Mathf.Clamp01(1f - (dSh - rMax * 0.88f) / 10f) * 0.42f;
+                    float r = 0f, g = 0f, b = 0f, a = shadowA;
+
                     float fillA = Mathf.Clamp01((rMax - d) / aa);
-                    float rimA = Mathf.Clamp01((d - (rMax * 0.80f - aa)) / aa) * Mathf.Clamp01((rMax + aa - d) / aa);
-                    float dome = Mathf.Clamp01(1f - d / Mathf.Max(1f, rMax));
-                    float shade = 38f + dome * 28f;
-                    float r = shade, g = shade + 5f, b = shade + 12f;
-                    float a = fillA * 0.90f;
+                    if (fillA > 0f)
+                    {
+                        float concave = Mathf.Clamp01(1f - d / (rMax * 0.72f));
+                        float baseShade = Mathf.Lerp(26f, 70f, vTop) - concave * 14f;
+                        float br = baseShade, bg = baseShade + 5f, bb = baseShade + 12f;
+                        float outA = 0.92f * fillA + a * (1f - fillA);
+                        if (outA > 0.001f)
+                        {
+                            r = (br * 0.92f * fillA + r * a * (1f - fillA)) / outA;
+                            g = (bg * 0.92f * fillA + g * a * (1f - fillA)) / outA;
+                            b = (bb * 0.92f * fillA + b * a * (1f - fillA)) / outA;
+                        }
+                        a = outA;
+                    }
+                    float rimA = Mathf.Clamp01((1.6f - Mathf.Abs(d - (rMax - 2.2f))) / aa) * 0.74f;
                     if (rimA > 0f)
                     {
-                        r = Mathf.Lerp(r, 185f, rimA);
-                        g = Mathf.Lerp(g, 195f, rimA);
-                        b = Mathf.Lerp(b, 210f, rimA);
-                        a = Mathf.Max(a, rimA * 0.95f);
+                        r = Mathf.Lerp(r, 212f, rimA);
+                        g = Mathf.Lerp(g, 220f, rimA);
+                        b = Mathf.Lerp(b, 230f, rimA);
+                        a = Mathf.Max(a, rimA);
                     }
-                    cols[y * size + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
+                    cols[y * size + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
                 }
             }
             tex.SetPixels32(cols);
@@ -1534,45 +2290,22 @@ namespace PaisCoronario.AndroidPort
             return tex;
         }
 
-        private static Texture2D MakeXboxPillTex(int pw, int ph)
+        private Texture2D GetXboxTex(string actionKey)
         {
-            var tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false);
-            var cols = new Color32[pw * ph];
-            float cr = ph * 0.42f;
-            float halfW = pw * 0.5f - cr;
-            float halfH = ph * 0.5f - cr;
-            float cx = (pw - 1) * 0.5f;
-            float cy = (ph - 1) * 0.5f;
-            for (int y = 0; y < ph; y++)
+            switch (actionKey)
             {
-                for (int x = 0; x < pw; x++)
-                {
-                    float px = Mathf.Max(Mathf.Abs(x - cx) - halfW, 0f);
-                    float py = Mathf.Max(Mathf.Abs(y - cy) - halfH, 0f);
-                    float sdf = Mathf.Sqrt(px * px + py * py) - (cr - 1.5f);
-                    float fillA = Mathf.Clamp01((-sdf) / 1.5f);
-                    float borderA = Mathf.Clamp01(1f - Mathf.Abs(sdf + 1.5f) / 1.8f);
-                    bool divider = (Mathf.Abs(x - cx) < 1.0f && y > ph * 0.22f && y < ph * 0.78f);
-                    float r = 20f, g = 24f, b = 32f, a = fillA * 0.80f;
-                    if (divider && fillA > 0.5f)
-                    {
-                        r = 165f; g = 175f; b = 190f; a = 0.60f;
-                    }
-                    if (borderA > 0f)
-                    {
-                        r = Mathf.Lerp(r, 178f, borderA);
-                        g = Mathf.Lerp(g, 188f, borderA);
-                        b = Mathf.Lerp(b, 202f, borderA);
-                        a = Mathf.Max(a, borderA * 0.85f);
-                    }
-                    cols[y * pw + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
-                }
+                case "interact": return _xbTexA;
+                case "run":      return _xbTexB;
+                case "lantern":  return _xbTexX;
+                case "up":       return _xbTexY;
+                case "inv":      return _xbTexLB;
+                case "lt":       return _xbTexLT;
+                case "rb":       return _xbTexRB;
+                case "rt":       return _xbTexRT;
+                case "map":      return _xbTexView;
+                case "pause":    return _xbTexMenu;
+                default:         return _xbTexQuick;
             }
-            tex.SetPixels32(cols);
-            tex.Apply();
-            tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
-            return tex;
         }
 
         private void EnsureGuiResources()
@@ -1603,9 +2336,20 @@ namespace PaisCoronario.AndroidPort
             if (_circleTex == null) _circleTex = MakeCircleTex(64, 0f, 0.98f, new Color32(255, 255, 255, 180));
             if (_xboxCircleBgTex == null) _xboxCircleBgTex = MakeCircleTex(128, 0f, 0.97f, new Color32(20, 24, 32, 215));
             if (_xboxCircleRingTex == null) _xboxCircleRingTex = MakeCircleTex(128, 0.86f, 0.98f, new Color32(255, 255, 255, 255));
-            if (_xboxPillBgTex == null) _xboxPillBgTex = MakeXboxPillTex(160, 72);
-            if (_xboxStickBaseTex == null) _xboxStickBaseTex = MakeXboxStickBaseTex(128);
-            if (_xboxStickKnobTex == null) _xboxStickKnobTex = MakeXboxStickKnobTex(96);
+            if (_xboxStickBaseTex == null) _xboxStickBaseTex = MakeXboxStickBaseTex(192);
+            if (_xboxStickKnobTex == null) _xboxStickKnobTex = MakeXboxStickKnobTex(128);
+            if (_xbTexDpad == null) _xbTexDpad = MakeXboxDpadTex();
+            if (_xbTexA == null) _xbTexA = MakeXboxFaceButtonTex('A', new Color(0.34f, 0.87f, 0.45f, 1f));
+            if (_xbTexB == null) _xbTexB = MakeXboxFaceButtonTex('B', new Color(0.95f, 0.35f, 0.35f, 1f));
+            if (_xbTexX == null) _xbTexX = MakeXboxFaceButtonTex('X', new Color(0.29f, 0.66f, 1.00f, 1f));
+            if (_xbTexY == null) _xbTexY = MakeXboxFaceButtonTex('Y', new Color(0.97f, 0.80f, 0.27f, 1f));
+            if (_xbTexLB == null) _xbTexLB = MakeXboxCapsuleTex("LB");
+            if (_xbTexLT == null) _xbTexLT = MakeXboxCapsuleTex("LT");
+            if (_xbTexRB == null) _xbTexRB = MakeXboxCapsuleTex("RB");
+            if (_xbTexRT == null) _xbTexRT = MakeXboxCapsuleTex("RT");
+            if (_xbTexView == null) _xbTexView = MakeXboxCapsuleTex("VIEW");
+            if (_xbTexQuick == null) _xbTexQuick = MakeXboxCapsuleTex("QUICK");
+            if (_xbTexMenu == null) _xbTexMenu = MakeXboxCapsuleTex("MENU");
 
             if (_pillTex == null)
             {
@@ -1645,15 +2389,6 @@ namespace PaisCoronario.AndroidPort
                     normal = { textColor = Color.white }
                 };
             }
-            if (_xboxPillLabelStyle == null)
-            {
-                _xboxPillLabelStyle = new GUIStyle(GUI.skin.label)
-                {
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold,
-                    normal = { textColor = new Color(0.94f, 0.96f, 0.98f, 1f) }
-                };
-            }
         }
 
         private void DrawShadowedLabel(Rect rect, string text, GUIStyle style, Color color, int fontSize)
@@ -1676,29 +2411,73 @@ namespace PaisCoronario.AndroidPort
             float w = Screen.width;
             float h = Screen.height;
             float minDim = Mathf.Min(w, h);
-            bool xbox = (_touchStyle == 1);
-            _labelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(minDim * 0.022f));
+            bool xbox = (_touchStyle == 1 && _xboxButtons != null);
 
-            // Virtual analog stick
+            if (xbox)
+            {
+                // Stick analógico Xbox en cristal ahumado
+                Vector2 xStickC = _stickFingerId != -1 ? _stickCenter : new Vector2(w * _xboxStickNormPos.x, h * _xboxStickNormPos.y);
+                float xStickR = minDim * _xboxStickRadiusFrac;
+                GUI.color = new Color(1f, 1f, 1f, _stickFingerId != -1 ? 0.96f : 0.82f);
+                GUI.DrawTexture(new Rect(xStickC.x - xStickR, xStickC.y - xStickR, xStickR * 2f, xStickR * 2f), _xboxStickBaseTex, ScaleMode.ScaleToFit);
+                Vector2 xKnobPos = xStickC + new Vector2(_stickValue.x, -_stickValue.y) * (xStickR * 0.42f);
+                float xKnobR = xStickR * 0.46f;
+                GUI.DrawTexture(new Rect(xKnobPos.x - xKnobR, xKnobPos.y - xKnobR, xKnobR * 2f, xKnobR * 2f), _xboxStickKnobTex, ScaleMode.ScaleToFit);
+
+                // Cruceta 4 direcciones esculpida
+                Vector2 dpC = new Vector2(w * _xboxDpadNormPos.x, h * _xboxDpadNormPos.y);
+                float dpR = minDim * _xboxDpadRadiusFrac;
+                GUI.color = new Color(1f, 1f, 1f, _dpadFingerId != -1 ? 0.98f : 0.82f);
+                GUI.DrawTexture(new Rect(dpC.x - dpR, dpC.y - dpR, dpR * 2f, dpR * 2f), _xbTexDpad, ScaleMode.ScaleToFit);
+
+                // Todos los botones Xbox (ABXY, LT/LB/RT/RB, Vista/Menú rápido/Pausa) SIN etiquetas extra
+                for (int i = 0; i < _xboxButtons.Length; i++)
+                {
+                    ref TouchBtn btn = ref _xboxButtons[i];
+                    Texture2D tex = GetXboxTex(btn.AssignedKey);
+                    if (tex == null) continue;
+                    bool isAimActive = (btn.ActionId == 10 && _aimToggle);
+                    Rect rect = GetButtonDrawRect(btn, w, h, minDim);
+                    if (btn.Held)
+                    {
+                        float s = 0.93f;
+                        Vector2 c = rect.center;
+                        rect = new Rect(c.x - rect.width * 0.5f * s, c.y - rect.height * 0.5f * s, rect.width * s, rect.height * s);
+                        GUI.color = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+                    }
+                    else if (isAimActive)
+                    {
+                        GUI.color = new Color(1.0f, 0.84f, 0.42f, 0.98f);
+                    }
+                    else
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, 0.86f);
+                    }
+                    GUI.DrawTexture(rect, tex, ScaleMode.ScaleToFit);
+                }
+                GUI.color = Color.white;
+                return;
+            }
+
+            // Modo Crow Country (iconos metálicos oxidados originales)
+            _labelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(minDim * 0.022f));
             Vector2 stickCenter = _stickFingerId != -1 ? _stickCenter : new Vector2(w * _stickNormPos.x, h * _stickNormPos.y);
             float stickR = minDim * _stickRadiusFrac;
-            float stickAlpha = _stickFingerId != -1 ? 0.96f : (xbox ? 0.76f : 0.72f);
+            float stickAlpha = _stickFingerId != -1 ? 0.96f : 0.72f;
             GUI.color = new Color(1f, 1f, 1f, stickAlpha);
-            Texture2D baseTex = xbox ? _xboxStickBaseTex : (_stickBaseTex != null ? _stickBaseTex : _circleTex);
+            Texture2D baseTex = _stickBaseTex != null ? _stickBaseTex : _circleTex;
             GUI.DrawTexture(new Rect(stickCenter.x - stickR, stickCenter.y - stickR, stickR * 2f, stickR * 2f), baseTex, ScaleMode.ScaleToFit);
 
             Vector2 knobPos = stickCenter + new Vector2(_stickValue.x, -_stickValue.y) * (stickR * 0.44f);
-            float knobR = stickR * (xbox ? 0.43f : (_stickKnobTex != null ? 0.44f : 0.40f));
-            Texture2D knobTex = xbox ? _xboxStickKnobTex : (_stickKnobTex != null ? _stickKnobTex : _circleTex);
+            float knobR = stickR * (_stickKnobTex != null ? 0.44f : 0.40f);
+            Texture2D knobTex = _stickKnobTex != null ? _stickKnobTex : _circleTex;
             GUI.DrawTexture(new Rect(knobPos.x - knobR, knobPos.y - knobR, knobR * 2f, knobR * 2f), knobTex, ScaleMode.ScaleToFit);
 
-            // Buttons & wide split plates
             for (int i = 0; i < _buttons.Length; i++)
             {
                 ref TouchBtn btn = ref _buttons[i];
 
-                // Draw each wide split plate once (when PlateHalf == 0)
-                if (btn.PlateHalf == 0 && (xbox || btn.IconTex != null))
+                if (btn.PlateHalf == 0 && btn.IconTex != null)
                 {
                     float pw = btn.WidthFrac * minDim;
                     float ph = btn.HeightFrac * minDim;
@@ -1707,42 +2486,20 @@ namespace PaisCoronario.AndroidPort
                     bool rightHeld = (i + 1 < _buttons.Length && _buttons[i + 1].PlateHalf == 1 && _buttons[i + 1].Held);
                     float a = (btn.Held || rightHeld) ? 1.0f : 0.78f;
                     GUI.color = new Color(1f, 1f, 1f, a);
-                    if (xbox)
+                    GUI.DrawTexture(fullRect, btn.IconTex, ScaleMode.ScaleToFit);
+                    if (btn.Held)
                     {
-                        GUI.DrawTexture(fullRect, _xboxPillBgTex, ScaleMode.StretchToFill);
-                        if (btn.Held)
-                        {
-                            GUI.color = new Color(0.55f, 0.85f, 1f, 0.20f);
-                            GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
-                        }
-                        else if (rightHeld)
-                        {
-                            GUI.color = new Color(0.55f, 0.85f, 1f, 0.20f);
-                            GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
-                        }
-                        int pfs = Mathf.Max(11, Mathf.RoundToInt(ph * 0.34f));
-                        Color tc = new Color(0.95f, 0.96f, 0.98f, a);
-                        string rLbl = (i + 1 < _buttons.Length) ? _buttons[i + 1].Label : "";
-                        DrawShadowedLabel(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), btn.Label, _xboxPillLabelStyle, tc, pfs);
-                        DrawShadowedLabel(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), rLbl, _xboxPillLabelStyle, tc, pfs);
+                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                        GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
                     }
-                    else
+                    else if (rightHeld)
                     {
-                        GUI.DrawTexture(fullRect, btn.IconTex, ScaleMode.ScaleToFit);
-                        if (btn.Held)
-                        {
-                            GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
-                            GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
-                        }
-                        else if (rightHeld)
-                        {
-                            GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
-                            GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
-                        }
+                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                        GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
                     }
                     continue;
                 }
-                if (btn.PlateHalf == 1 && (xbox || btn.IconTex != null))
+                if (btn.PlateHalf == 1 && btn.IconTex != null)
                 {
                     continue;
                 }
@@ -1758,26 +2515,7 @@ namespace PaisCoronario.AndroidPort
                                     rect.width * expand, rect.height * expand);
                 }
 
-                if (xbox)
-                {
-                    float a = activeVisual ? 1.0f : 0.80f;
-                    Color ringCol = isAimActive && !btn.Held
-                        ? new Color(1.0f, 0.78f, 0.28f, a)
-                        : new Color(btn.XboxColor.r, btn.XboxColor.g, btn.XboxColor.b, a);
-                    GUI.color = btn.Held ? new Color(1f, 1f, 1f, 1f) : new Color(1f, 1f, 1f, a);
-                    GUI.DrawTexture(rect, _xboxCircleBgTex, ScaleMode.ScaleToFit);
-                    GUI.color = ringCol;
-                    GUI.DrawTexture(rect, _xboxCircleRingTex, ScaleMode.ScaleToFit);
-                    string lbl = string.IsNullOrEmpty(btn.XboxLabel) ? btn.Label : btn.XboxLabel;
-                    float rad = rect.width * 0.5f;
-                    int fs = Mathf.Max(11, Mathf.RoundToInt(
-                        lbl.Length <= 1 ? rad * 0.92f
-                        : (lbl.Length == 2 ? rad * 0.68f
-                        : (lbl.Length <= 3 ? rad * 0.52f : rad * 0.36f))));
-                    Color txtCol = lbl.Length <= 1 ? ringCol : new Color(0.96f, 0.97f, 0.99f, a);
-                    DrawShadowedLabel(rect, lbl, _xboxLabelStyle, txtCol, fs);
-                }
-                else if (btn.IconTex != null)
+                if (btn.IconTex != null)
                 {
                     float a = activeVisual ? 1.0f : 0.82f;
                     GUI.color = isAimActive && !btn.Held

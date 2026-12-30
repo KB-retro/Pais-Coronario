@@ -7,8 +7,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -29,13 +33,22 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** Editor táctil interactivo para recolocar, escalar, reasignar funciones y elegir
- *  estética (Crow Country / Xbox) en pantallas panorámicas (16:9 / 20:9) y cuadradas (4:3). */
+/** Editor táctil interactivo con dos perfiles independientes:
+ *  - Crow Country: 9 controles metálicos oxidados con etiquetas.
+ *  - Xbox: mando táctil completo (13 controles en cristal ahumado, stick + cruceta +
+ *    ABXY + LB/LT + RB/RT + Vista/Menú rápido/Pausa) sin texto descriptivo bajo los botones. */
 public final class EditarTactilActivity extends Activity {
 
     private static final int SCALE_MIN = 75;
     private static final int SCALE_MAX = 130;
     private static final int SCALE_STEP = 5;
+
+    private static final int SHAPE_STICK = 0;
+    private static final int SHAPE_DPAD = 1;
+    private static final int SHAPE_CIRCLE = 2;
+    private static final int SHAPE_PILL = 3;
+    private static final int SHAPE_MINI = 4;
+    private static final int SHAPE_CROW_PLATE = 5;
 
     static final class ActionSpec {
         final String key;
@@ -55,25 +68,40 @@ public final class EditarTactilActivity extends Activity {
         }
     }
 
-    private static final ActionSpec[] ACTIONS = {
+    // Acciones del modo Crow Country (9)
+    private static final ActionSpec[] CROW_ACTIONS = {
         new ActionSpec("interact", "Usar / Interactuar", "ACT",      "pad_interact",    "A",     Color.rgb(76, 217, 100)),
-        new ActionSpec("run",      "Correr / Cancelar",  "RUN",      "pad_run",         "B",     Color.rgb(230, 69, 69)),
-        new ActionSpec("aim",      "Apuntar",            "APUNTAR",  "pad_shoot",       "LT",    Color.rgb(206, 214, 224)),
-        new ActionSpec("shoot",    "Disparar",           "DISPARAR", "pad_reload",      "RT",    Color.rgb(232, 90, 79)),
-        new ActionSpec("reload",   "Recargar",           "RECARGAR", "pad_ammo_reload", "X",     Color.rgb(59, 158, 255)),
-        new ActionSpec("lantern",  "Linterna",           "LUZ",      "pad_lantern",     "Y",     Color.rgb(245, 196, 56)),
-        new ActionSpec("map",      "Mapa",               "MAP",      "",                "VIEW",  Color.rgb(156, 180, 204)),
-        new ActionSpec("inv",      "Inventario",         "INV",      "",                "LB",    Color.rgb(186, 198, 212)),
-        new ActionSpec("pause",    "Pausa",              "PAU",      "",                "START", Color.rgb(186, 198, 212)),
+        new ActionSpec("run",      "Correr / Cancelar",  "RUN",      "pad_run",         "B",     Color.rgb(235, 82, 82)),
+        new ActionSpec("aim",      "Apuntar",            "APUNTAR",  "pad_shoot",       "LT",    Color.rgb(212, 220, 232)),
+        new ActionSpec("shoot",    "Disparar",           "DISPARAR", "pad_reload",      "RT",    Color.rgb(212, 220, 232)),
+        new ActionSpec("reload",   "Recargar",           "RECARGAR", "pad_ammo_reload", "X",     Color.rgb(64, 162, 255)),
+        new ActionSpec("lantern",  "Linterna",           "LUZ",      "pad_lantern",     "Y",     Color.rgb(248, 200, 58)),
+        new ActionSpec("map",      "Mapa",               "MAP",      "",                "⧉",     Color.rgb(196, 206, 220)),
+        new ActionSpec("inv",      "Inventario",         "INV",      "",                "LB",    Color.rgb(212, 220, 232)),
+        new ActionSpec("pause",    "Pausa",              "PAU",      "",                "☰",     Color.rgb(196, 206, 220)),
     };
 
-    private static ActionSpec findAction(String key) {
+    // Acciones del modo mando Xbox completo (10 reasignables)
+    private static final ActionSpec[] XBOX_ACTIONS = {
+        new ActionSpec("interact", "Usar / Interactuar",           "ACT", "pad_interact", "A",  Color.rgb(86, 222, 114)),
+        new ActionSpec("run",      "Correr / Cancelar",            "RUN", "pad_run",      "B",  Color.rgb(242, 88, 88)),
+        new ActionSpec("lantern",  "Linterna",                     "LUZ", "pad_lantern",  "X",  Color.rgb(74, 168, 255)),
+        new ActionSpec("up",       "Botiquín / Y",                 "Y",   "",             "Y",  Color.rgb(248, 204, 68)),
+        new ActionSpec("inv",      "Inventario",                   "INV", "",             "LB", Color.rgb(220, 226, 236)),
+        new ActionSpec("lt",       "Gatillo LT (Apuntar)",         "LT",  "",             "LT", Color.rgb(220, 226, 236)),
+        new ActionSpec("rb",       "Botón RB",                     "RB",  "",             "RB", Color.rgb(220, 226, 236)),
+        new ActionSpec("rt",       "Gatillo RT (Disparo/Recarga)", "RT",  "",             "RT", Color.rgb(220, 226, 236)),
+        new ActionSpec("map",      "Mapa",                         "MAP", "",             "⧉",  Color.rgb(212, 220, 232)),
+        new ActionSpec("pause",    "Pausa",                        "PAU", "",             "☰",  Color.rgb(212, 220, 232)),
+    };
+
+    private static ActionSpec findAction(ActionSpec[] list, String key) {
         if (key != null) {
-            for (ActionSpec a : ACTIONS) {
+            for (ActionSpec a : list) {
                 if (a.key.equalsIgnoreCase(key)) return a;
             }
         }
-        return ACTIONS[0];
+        return list[0];
     }
 
     private boolean esCuadrado;
@@ -82,37 +110,48 @@ public final class EditarTactilActivity extends Activity {
     private EditorCanvasView lienzo;
     private TextView lblScale;
     private Button btnEstilo;
+    private TextView ayuda;
     private final Map<String, Bitmap> bmpCache = new HashMap<>();
 
     private static final class Item {
         final String id;
         final String label;
         final String iconName;
-        final boolean isPlate;
+        final int shape;
         final boolean remappable;
         final float defX, defY;
-        final float radiusOrH;
+        final float defW, defH; // para STICK/DPAD/CIRCLE defH == radius; para PILL/MINI/CROW_PLATE es width/height
         float x, y;
         String actionKey;
         Bitmap bmp;
 
-        Item(String id, String label, String iconName, boolean isPlate, boolean remappable,
-             float defX, float defY, float radiusOrH) {
+        Item(String id, String label, String iconName, int shape, boolean remappable,
+             float defX, float defY, float defW, float defH, String defaultAction) {
             this.id = id;
             this.label = label;
             this.iconName = iconName;
-            this.isPlate = isPlate;
+            this.shape = shape;
             this.remappable = remappable;
             this.defX = defX;
             this.defY = defY;
-            this.radiusOrH = radiusOrH;
+            this.defW = defW;
+            this.defH = defH;
             this.x = defX;
             this.y = defY;
-            this.actionKey = id;
+            this.actionKey = defaultAction;
+        }
+
+        boolean isRect() {
+            return shape == SHAPE_PILL || shape == SHAPE_MINI || shape == SHAPE_CROW_PLATE;
         }
     }
 
-    private Item[] items;
+    private Item[] itemsCrow;
+    private Item[] itemsXbox;
+
+    private Item[] itemsActivos() {
+        return touchStyle == 1 ? itemsXbox : itemsCrow;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -120,9 +159,13 @@ public final class EditarTactilActivity extends Activity {
         esCuadrado = Estilo.esPantallaCuadrada(this);
         scalePct = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Ajustes.touchScale(this)));
         touchStyle = Ajustes.touchStyle(this);
-        items = crearItems(esCuadrado);
-        cargarLayoutActual();
-        cargarMapaActual();
+
+        itemsCrow = crearItemsCrow(esCuadrado);
+        itemsXbox = crearItemsXbox(esCuadrado);
+        cargarLayout(itemsCrow, esCuadrado ? Ajustes.touchLayout43(this) : Ajustes.touchLayout169(this));
+        cargarMapa(itemsCrow, CROW_ACTIONS, Ajustes.touchMap(this));
+        cargarLayout(itemsXbox, esCuadrado ? Ajustes.touchXbox43(this) : Ajustes.touchXbox169(this));
+        cargarMapa(itemsXbox, XBOX_ACTIONS, Ajustes.touchXboxMap(this));
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -182,6 +225,7 @@ public final class EditarTactilActivity extends Activity {
         btnEstilo = crearBtnBar("", () -> {
             touchStyle = (touchStyle == 0 ? 1 : 0);
             actualizarEstiloLabel();
+            actualizarAyudaLabel();
             if (lienzo != null) lienzo.invalidate();
         });
         actualizarEstiloLabel();
@@ -210,18 +254,24 @@ public final class EditarTactilActivity extends Activity {
         blp.rightMargin = sideMargin;
         root.addView(hsv, blp);
 
-        TextView ayuda = new TextView(this);
-        ayuda.setText(Idioma.t(this, "Arrastra para mover · Toca un botón para reasignar · ")
-                + (esCuadrado ? "4:3" : "16:9 / 20:9"));
+        ayuda = new TextView(this);
         ayuda.setTextColor(Color.argb(215, 232, 220, 196));
         ayuda.setTextSize(11.5f);
         ayuda.setShadowLayer(4, 0, 1, Color.BLACK);
+        actualizarAyudaLabel();
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hlp.bottomMargin = Estilo.dp(this, 10);
+        hlp.bottomMargin = Estilo.dp(this, 8);
         root.addView(ayuda, hlp);
 
         setContentView(root);
         Estilo.pantallaCompleta(this);
+    }
+
+    private void actualizarAyudaLabel() {
+        if (ayuda != null) {
+            ayuda.setText(Idioma.t(this, "Arrastra para mover · Toca un botón para reasignar · ")
+                    + (esCuadrado ? "4:3" : "16:9 / 20:9"));
+        }
     }
 
     private View crearSep() {
@@ -270,7 +320,7 @@ public final class EditarTactilActivity extends Activity {
     private void actualizarEstiloLabel() {
         if (btnEstilo != null) {
             btnEstilo.setText(Idioma.t(this, touchStyle == 1 ? "Estilo: Xbox" : "Estilo: Crow"));
-            btnEstilo.setTextColor(touchStyle == 1 ? Color.rgb(130, 230, 150) : Color.rgb(248, 224, 174));
+            btnEstilo.setTextColor(touchStyle == 1 ? Color.rgb(122, 232, 146) : Color.rgb(248, 224, 174));
         }
     }
 
@@ -283,41 +333,74 @@ public final class EditarTactilActivity extends Activity {
         return b;
     }
 
-    private Item[] crearItems(boolean is43) {
+    private Item[] crearItemsCrow(boolean is43) {
         Item[] arr;
         if (is43) {
             arr = new Item[] {
-                new Item("stick",      "STICK",    "pad_stick_base",  false, false, 0.155f, 0.775f, 0.115f),
-                new Item("interact",   "ACT",      "pad_interact",    false, true,  0.885f, 0.805f, 0.074f),
-                new Item("run",        "RUN",      "pad_run",         false, true,  0.745f, 0.835f, 0.058f),
-                new Item("aim",        "APUNTAR",  "pad_shoot",       false, true,  0.755f, 0.645f, 0.064f),
-                new Item("shoot",      "DISPARAR", "pad_reload",      false, true,  0.890f, 0.615f, 0.068f),
-                new Item("reload",     "RECARGAR", "pad_ammo_reload", false, true,  0.895f, 0.455f, 0.052f),
-                new Item("lantern",    "LUZ",      "pad_lantern",     false, true,  0.105f, 0.455f, 0.056f),
-                new Item("map_inv",    "MAP/INV",  "pad_map_inv",     true,  false, 0.340f, 0.085f, 0.078f),
-                new Item("pause_menu", "PAU/MENÚ", "pad_pause",       true,  false, 0.660f, 0.085f, 0.078f),
+                new Item("stick",      "STICK",    "pad_stick_base",  SHAPE_STICK,      false, 0.155f, 0.775f, 0.115f, 0.115f, "stick"),
+                new Item("interact",   "ACT",      "pad_interact",    SHAPE_CIRCLE,     true,  0.885f, 0.805f, 0.074f, 0.074f, "interact"),
+                new Item("run",        "RUN",      "pad_run",         SHAPE_CIRCLE,     true,  0.745f, 0.835f, 0.058f, 0.058f, "run"),
+                new Item("aim",        "APUNTAR",  "pad_shoot",       SHAPE_CIRCLE,     true,  0.755f, 0.645f, 0.064f, 0.064f, "aim"),
+                new Item("shoot",      "DISPARAR", "pad_reload",      SHAPE_CIRCLE,     true,  0.890f, 0.615f, 0.068f, 0.068f, "shoot"),
+                new Item("reload",     "RECARGAR", "pad_ammo_reload", SHAPE_CIRCLE,     true,  0.895f, 0.455f, 0.052f, 0.052f, "reload"),
+                new Item("lantern",    "LUZ",      "pad_lantern",     SHAPE_CIRCLE,     true,  0.105f, 0.455f, 0.056f, 0.056f, "lantern"),
+                new Item("map_inv",    "MAP/INV",  "pad_map_inv",     SHAPE_CROW_PLATE, false, 0.340f, 0.085f, 0.078f * (240f / 140f), 0.078f, "map_inv"),
+                new Item("pause_menu", "PAU/MENÚ", "pad_pause",       SHAPE_CROW_PLATE, false, 0.660f, 0.085f, 0.078f * (240f / 140f), 0.078f, "pause_menu"),
             };
         } else {
             arr = new Item[] {
-                new Item("stick",      "STICK",    "pad_stick_base",  false, false, 0.135f, 0.745f, 0.125f),
-                new Item("interact",   "ACT",      "pad_interact",    false, true,  0.895f, 0.800f, 0.080f),
-                new Item("run",        "RUN",      "pad_run",         false, true,  0.790f, 0.830f, 0.062f),
-                new Item("aim",        "APUNTAR",  "pad_shoot",       false, true,  0.800f, 0.635f, 0.066f),
-                new Item("shoot",      "DISPARAR", "pad_reload",      false, true,  0.900f, 0.600f, 0.072f),
-                new Item("reload",     "RECARGAR", "pad_ammo_reload", false, true,  0.905f, 0.435f, 0.056f),
-                new Item("lantern",    "LUZ",      "pad_lantern",     false, true,  0.095f, 0.435f, 0.058f),
-                new Item("map_inv",    "MAP/INV",  "pad_map_inv",     true,  false, 0.380f, 0.090f, 0.088f),
-                new Item("pause_menu", "PAU/MENÚ", "pad_pause",       true,  false, 0.620f, 0.090f, 0.088f),
+                new Item("stick",      "STICK",    "pad_stick_base",  SHAPE_STICK,      false, 0.135f, 0.745f, 0.125f, 0.125f, "stick"),
+                new Item("interact",   "ACT",      "pad_interact",    SHAPE_CIRCLE,     true,  0.895f, 0.800f, 0.080f, 0.080f, "interact"),
+                new Item("run",        "RUN",      "pad_run",         SHAPE_CIRCLE,     true,  0.790f, 0.830f, 0.062f, 0.062f, "run"),
+                new Item("aim",        "APUNTAR",  "pad_shoot",       SHAPE_CIRCLE,     true,  0.800f, 0.635f, 0.066f, 0.066f, "aim"),
+                new Item("shoot",      "DISPARAR", "pad_reload",      SHAPE_CIRCLE,     true,  0.900f, 0.600f, 0.072f, 0.072f, "shoot"),
+                new Item("reload",     "RECARGAR", "pad_ammo_reload", SHAPE_CIRCLE,     true,  0.905f, 0.435f, 0.056f, 0.056f, "reload"),
+                new Item("lantern",    "LUZ",      "pad_lantern",     SHAPE_CIRCLE,     true,  0.095f, 0.435f, 0.058f, 0.058f, "lantern"),
+                new Item("map_inv",    "MAP/INV",  "pad_map_inv",     SHAPE_CROW_PLATE, false, 0.380f, 0.090f, 0.088f * (240f / 140f), 0.088f, "map_inv"),
+                new Item("pause_menu", "PAU/MENÚ", "pad_pause",       SHAPE_CROW_PLATE, false, 0.620f, 0.090f, 0.088f * (240f / 140f), 0.088f, "pause_menu"),
             };
         }
-        // Precarga de todos los iconos posibles (incluidos los intercambiables)
-        for (ActionSpec a : ACTIONS) obtenerBmp(a.iconName);
+        for (ActionSpec a : CROW_ACTIONS) obtenerBmp(a.iconName);
         for (Item it : arr) it.bmp = obtenerBmp(it.iconName);
         return arr;
     }
 
-    private void cargarLayoutActual() {
-        String raw = esCuadrado ? Ajustes.touchLayout43(this) : Ajustes.touchLayout169(this);
+    private Item[] crearItemsXbox(boolean is43) {
+        if (is43) {
+            return new Item[] {
+                new Item("stick",     "STICK", "", SHAPE_STICK,  false, 0.155f, 0.745f, 0.115f, 0.115f, "stick"),
+                new Item("dpad",      "DPAD",  "", SHAPE_DPAD,   false, 0.340f, 0.820f, 0.085f, 0.085f, "dpad"),
+                new Item("btn_y",     "Y",     "", SHAPE_CIRCLE, true,  0.830f, 0.603f, 0.062f, 0.062f, "up"),
+                new Item("btn_x",     "X",     "", SHAPE_CIRCLE, true,  0.731f, 0.735f, 0.062f, 0.062f, "lantern"),
+                new Item("btn_b",     "B",     "", SHAPE_CIRCLE, true,  0.929f, 0.735f, 0.062f, 0.062f, "run"),
+                new Item("btn_a",     "A",     "", SHAPE_CIRCLE, true,  0.830f, 0.867f, 0.062f, 0.062f, "interact"),
+                new Item("btn_lt",    "LT",    "", SHAPE_PILL,   true,  0.120f, 0.140f, 0.165f, 0.082f, "lt"),
+                new Item("btn_lb",    "LB",    "", SHAPE_PILL,   true,  0.120f, 0.248f, 0.165f, 0.075f, "inv"),
+                new Item("btn_rt",    "RT",    "", SHAPE_PILL,   true,  0.880f, 0.140f, 0.165f, 0.082f, "rt"),
+                new Item("btn_rb",    "RB",    "", SHAPE_PILL,   true,  0.880f, 0.248f, 0.165f, 0.075f, "rb"),
+                new Item("btn_view",  "⧉",     "", SHAPE_MINI,   true,  0.390f, 0.082f, 0.100f, 0.064f, "map"),
+                new Item("btn_quick", "⚙",     "", SHAPE_MINI,   false, 0.500f, 0.082f, 0.100f, 0.064f, "quick"),
+                new Item("btn_menu",  "☰",     "", SHAPE_MINI,   true,  0.610f, 0.082f, 0.100f, 0.064f, "pause"),
+            };
+        }
+        return new Item[] {
+            new Item("stick",     "STICK", "", SHAPE_STICK,  false, 0.125f, 0.720f, 0.130f, 0.130f, "stick"),
+            new Item("dpad",      "DPAD",  "", SHAPE_DPAD,   false, 0.275f, 0.805f, 0.095f, 0.095f, "dpad"),
+            new Item("btn_y",     "Y",     "", SHAPE_CIRCLE, true,  0.855f, 0.575f, 0.068f, 0.068f, "up"),
+            new Item("btn_x",     "X",     "", SHAPE_CIRCLE, true,  0.773f, 0.720f, 0.068f, 0.068f, "lantern"),
+            new Item("btn_b",     "B",     "", SHAPE_CIRCLE, true,  0.937f, 0.720f, 0.068f, 0.068f, "run"),
+            new Item("btn_a",     "A",     "", SHAPE_CIRCLE, true,  0.855f, 0.865f, 0.068f, 0.068f, "interact"),
+            new Item("btn_lt",    "LT",    "", SHAPE_PILL,   true,  0.095f, 0.145f, 0.175f, 0.088f, "lt"),
+            new Item("btn_lb",    "LB",    "", SHAPE_PILL,   true,  0.095f, 0.260f, 0.175f, 0.080f, "inv"),
+            new Item("btn_rt",    "RT",    "", SHAPE_PILL,   true,  0.905f, 0.145f, 0.175f, 0.088f, "rt"),
+            new Item("btn_rb",    "RB",    "", SHAPE_PILL,   true,  0.905f, 0.260f, 0.175f, 0.080f, "rb"),
+            new Item("btn_view",  "⧉",     "", SHAPE_MINI,   true,  0.420f, 0.085f, 0.105f, 0.068f, "map"),
+            new Item("btn_quick", "⚙",     "", SHAPE_MINI,   false, 0.500f, 0.085f, 0.105f, 0.068f, "quick"),
+            new Item("btn_menu",  "☰",     "", SHAPE_MINI,   true,  0.580f, 0.085f, 0.105f, 0.068f, "pause"),
+        };
+    }
+
+    private void cargarLayout(Item[] list, String raw) {
         if (raw == null || raw.isEmpty()) return;
         Map<String, float[]> parsed = new HashMap<>();
         for (String e : raw.split(";")) {
@@ -333,7 +416,7 @@ public final class EditarTactilActivity extends Activity {
                 parsed.put(id, new float[] { clamp01(x), clamp01(y) });
             } catch (NumberFormatException ignored) {}
         }
-        for (Item it : items) {
+        for (Item it : list) {
             float[] p = parsed.get(it.id);
             if (p != null) {
                 it.x = p[0];
@@ -342,8 +425,7 @@ public final class EditarTactilActivity extends Activity {
         }
     }
 
-    private void cargarMapaActual() {
-        String raw = Ajustes.touchMap(this);
+    private void cargarMapa(Item[] list, ActionSpec[] catalog, String raw) {
         if (raw == null || raw.isEmpty()) return;
         Map<String, String> parsed = new HashMap<>();
         for (String e : raw.split(";")) {
@@ -353,10 +435,10 @@ public final class EditarTactilActivity extends Activity {
             String act = e.substring(eq + 1).trim();
             if (!slot.isEmpty() && !act.isEmpty()) parsed.put(slot, act);
         }
-        for (Item it : items) {
+        for (Item it : list) {
             if (!it.remappable) continue;
             String mapped = parsed.get(it.id);
-            if (mapped != null) it.actionKey = findAction(mapped).key;
+            if (mapped != null) it.actionKey = findAction(catalog, mapped).key;
         }
     }
 
@@ -365,22 +447,24 @@ public final class EditarTactilActivity extends Activity {
     }
 
     private void mostrarSelectorAccion(final int idx) {
-        if (idx < 0 || idx >= items.length || !items[idx].remappable) return;
-        final Item it = items[idx];
-        String[] labels = new String[ACTIONS.length];
-        for (int i = 0; i < ACTIONS.length; i++) {
-            ActionSpec a = ACTIONS[i];
+        final Item[] list = itemsActivos();
+        final ActionSpec[] catalog = touchStyle == 1 ? XBOX_ACTIONS : CROW_ACTIONS;
+        if (idx < 0 || idx >= list.length || !list[idx].remappable) return;
+        final Item it = list[idx];
+        String[] labels = new String[catalog.length];
+        for (int i = 0; i < catalog.length; i++) {
+            ActionSpec a = catalog[i];
             String mark = a.key.equals(it.actionKey) ? "  ✓" : "";
             labels[i] = a.xboxLabel + "  ·  " + Idioma.t(this, a.name) + mark;
         }
         AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(Idioma.t(this, "Reasignar botón"))
                 .setItems(labels, (d, which) -> {
-                    String newKey = ACTIONS[which].key;
+                    String newKey = catalog[which].key;
                     if (!newKey.equals(it.actionKey)) {
                         String oldKey = it.actionKey;
                         Item other = null;
-                        for (Item o : items) {
+                        for (Item o : list) {
                             if (o != it && o.remappable && newKey.equals(o.actionKey)) {
                                 other = o;
                                 break;
@@ -390,7 +474,7 @@ public final class EditarTactilActivity extends Activity {
                             other.actionKey = oldKey;
                             it.actionKey = newKey;
                             Toast.makeText(this, "⇄ " + Idioma.t(this, "Intercambiado:") + " "
-                                    + findAction(newKey).xboxLabel + " ↔ " + findAction(oldKey).xboxLabel,
+                                    + findAction(catalog, newKey).xboxLabel + " ↔ " + findAction(catalog, oldKey).xboxLabel,
                                     Toast.LENGTH_SHORT).show();
                         } else {
                             it.actionKey = newKey;
@@ -405,33 +489,46 @@ public final class EditarTactilActivity extends Activity {
 
     private void restablecer() {
         scalePct = 100;
-        for (Item it : items) {
-            it.x = it.defX;
-            it.y = it.defY;
-            if (it.remappable) it.actionKey = it.id;
-        }
+        Item[] defList = touchStyle == 1 ? crearItemsXbox(esCuadrado) : crearItemsCrow(esCuadrado);
+        if (touchStyle == 1) itemsXbox = defList;
+        else itemsCrow = defList;
         actualizarEscalaLabel();
         if (lienzo != null) lienzo.invalidate();
     }
 
-    private void guardarYSalir() {
+    private static String serializarLayout(Item[] list) {
         StringBuilder sb = new StringBuilder();
-        StringBuilder mb = new StringBuilder();
-        for (int i = 0; i < items.length; i++) {
-            Item it = items[i];
+        for (int i = 0; i < list.length; i++) {
+            Item it = list[i];
             if (i > 0) sb.append(';');
             sb.append(it.id).append('=')
               .append(String.format(Locale.ROOT, "%.4f,%.4f", clamp01(it.x), clamp01(it.y)));
-            if (it.remappable) {
-                if (mb.length() > 0) mb.append(';');
-                mb.append(it.id).append('=').append(it.actionKey);
-            }
         }
+        return sb.toString();
+    }
+
+    private static String serializarMapa(Item[] list) {
+        StringBuilder mb = new StringBuilder();
+        for (Item it : list) {
+            if (!it.remappable) continue;
+            if (mb.length() > 0) mb.append(';');
+            mb.append(it.id).append('=').append(it.actionKey);
+        }
+        return mb.toString();
+    }
+
+    private void guardarYSalir() {
         Ajustes.setTouchScale(this, scalePct);
         Ajustes.setTouchStyle(this, touchStyle);
-        Ajustes.setTouchMap(this, mb.toString());
-        if (esCuadrado) Ajustes.setTouchLayout43(this, sb.toString());
-        else Ajustes.setTouchLayout169(this, sb.toString());
+        Ajustes.setTouchMap(this, serializarMapa(itemsCrow));
+        Ajustes.setTouchXboxMap(this, serializarMapa(itemsXbox));
+        if (esCuadrado) {
+            Ajustes.setTouchLayout43(this, serializarLayout(itemsCrow));
+            Ajustes.setTouchXbox43(this, serializarLayout(itemsXbox));
+        } else {
+            Ajustes.setTouchLayout169(this, serializarLayout(itemsCrow));
+            Ajustes.setTouchXbox169(this, serializarLayout(itemsXbox));
+        }
         Toast.makeText(this, Idioma.t(this, "Controles táctiles guardados"), Toast.LENGTH_SHORT).show();
         setResult(RESULT_OK);
         finish();
@@ -497,9 +594,11 @@ public final class EditarTactilActivity extends Activity {
         private final Paint lblBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF dst = new RectF();
+        private final Path triPath = new Path();
         private int dragIdx = -1;
         private float dragOffX, dragOffY;
         private float downX, downY;
@@ -509,11 +608,11 @@ public final class EditarTactilActivity extends Activity {
         EditorCanvasView(Context c) {
             super(c);
             touchSlop = Estilo.dp(c, 10);
-            gridPaint.setColor(Color.argb(36, 224, 178, 92));
+            gridPaint.setColor(Color.argb(32, 224, 178, 92));
             gridPaint.setStrokeWidth(1f);
             selPaint.setStyle(Paint.Style.STROKE);
             selPaint.setColor(Estilo.CIAN);
-            selPaint.setStrokeWidth(Estilo.dp(c, 2.2f));
+            selPaint.setStrokeWidth(Estilo.dp(c, 2.0f));
             lblPaint.setColor(Color.rgb(248, 236, 206));
             lblPaint.setTextSize(Estilo.dp(c, 9.5f));
             lblPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
@@ -524,7 +623,7 @@ public final class EditarTactilActivity extends Activity {
             badgePaint.setTextAlign(Paint.Align.CENTER);
             shadowPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             shadowPaint.setTextAlign(Paint.Align.CENTER);
-            shadowPaint.setColor(Color.argb(190, 0, 0, 0));
+            shadowPaint.setColor(Color.argb(195, 0, 0, 0));
         }
 
         private RectF itemRect(Item it, float w, float h) {
@@ -532,21 +631,20 @@ public final class EditarTactilActivity extends Activity {
             float mult = scalePct / 100f;
             float cx = it.x * w;
             float cy = it.y * h;
-            if (it.isPlate) {
-                float ph = it.radiusOrH * mult * minDim;
-                float pw = ph * (240f / 140f);
+            if (it.isRect()) {
+                float pw = it.defW * mult * minDim;
+                float ph = it.defH * mult * minDim;
                 return new RectF(cx - pw * 0.5f, cy - ph * 0.5f, cx + pw * 0.5f, cy + ph * 0.5f);
             }
-            float r = it.radiusOrH * mult * minDim;
+            float r = it.defH * mult * minDim;
             return new RectF(cx - r, cy - r, cx + r, cy + r);
         }
 
         private void drawCenteredText(Canvas canvas, String txt, float cx, float cy, float size, int color) {
-            Paint.FontMetrics fm;
             badgePaint.setTextSize(size);
             badgePaint.setColor(color);
             shadowPaint.setTextSize(size);
-            fm = badgePaint.getFontMetrics();
+            Paint.FontMetrics fm = badgePaint.getFontMetrics();
             float baseY = cy - (fm.ascent + fm.descent) * 0.5f;
             canvas.drawText(txt, cx, baseY + Estilo.dp(getContext(), 1), shadowPaint);
             canvas.drawText(txt, cx, baseY, badgePaint);
@@ -555,59 +653,191 @@ public final class EditarTactilActivity extends Activity {
         private void drawXboxStick(Canvas canvas, RectF r, boolean active) {
             float cx = r.centerX(), cy = r.centerY();
             float rad = r.width() * 0.5f;
-            fillPaint.setColor(Color.argb(active ? 185 : 148, 22, 26, 34));
-            canvas.drawCircle(cx, cy, rad, fillPaint);
-            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 2.5f));
-            ringPaint.setColor(Color.argb(active ? 245 : 210, 200, 208, 220));
-            canvas.drawCircle(cx, cy, rad - Estilo.dp(getContext(), 1.5f), ringPaint);
-
-            // Marcas cardinales sutiles
-            float tIn = rad * 0.72f, tOut = rad * 0.88f;
+            // Sombra suave exterior
+            fillPaint.setShader(new RadialGradient(cx, cy + rad * 0.04f, rad * 1.06f,
+                    Color.argb(110, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy + rad * 0.04f, rad * 1.06f, fillPaint);
+            // Base de cristal ahumado
+            fillPaint.setShader(new LinearGradient(cx, r.top, cx, r.bottom,
+                    Color.argb(active ? 150 : 120, 42, 48, 58),
+                    Color.argb(active ? 195 : 165, 16, 19, 25), Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, rad * 0.96f, fillPaint);
+            fillPaint.setShader(null);
             ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.6f));
-            ringPaint.setColor(Color.argb(115, 220, 228, 238));
+            ringPaint.setColor(Color.argb(active ? 225 : 155, 224, 232, 242));
+            canvas.drawCircle(cx, cy, rad * 0.95f, ringPaint);
+
+            // Marcas direccionales sutiles
+            float tIn = rad * 0.72f, tOut = rad * 0.85f;
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.4f));
+            ringPaint.setColor(Color.argb(85, 235, 240, 248));
             canvas.drawLine(cx - tOut, cy, cx - tIn, cy, ringPaint);
             canvas.drawLine(cx + tIn, cy, cx + tOut, cy, ringPaint);
             canvas.drawLine(cx, cy - tOut, cx, cy - tIn, ringPaint);
             canvas.drawLine(cx, cy + tIn, cx, cy + tOut, ringPaint);
 
-            // Capuchón central
+            // Capuchón 3D cóncavo
             float kr = rad * 0.44f;
-            fillPaint.setColor(Color.argb(active ? 245 : 220, 42, 48, 58));
+            fillPaint.setShader(new LinearGradient(cx, cy - kr, cx, cy + kr,
+                    Color.argb(238, 72, 78, 90),
+                    Color.argb(242, 24, 28, 36), Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, kr, fillPaint);
-            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.6f));
-            ringPaint.setColor(Color.argb(200, 170, 180, 194));
-            canvas.drawCircle(cx, cy, kr - Estilo.dp(getContext(), 1), ringPaint);
+            fillPaint.setShader(new RadialGradient(cx, cy - kr * 0.1f, kr * 0.78f,
+                    Color.argb(60, 0, 0, 0), Color.argb(20, 255, 255, 255), Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, kr * 0.72f, fillPaint);
+            fillPaint.setShader(null);
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.4f));
+            ringPaint.setColor(Color.argb(185, 210, 218, 228));
+            canvas.drawCircle(cx, cy, kr - Estilo.dp(getContext(), 0.7f), ringPaint);
         }
 
-        private void drawXboxPlate(Canvas canvas, RectF r, Item it, boolean active) {
-            float cr = r.height() * 0.42f;
-            fillPaint.setColor(Color.argb(active ? 230 : 200, 22, 26, 34));
-            canvas.drawRoundRect(r, cr, cr, fillPaint);
-            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.8f));
-            ringPaint.setColor(Color.argb(active ? 235 : 175, 170, 180, 196));
-            canvas.drawRoundRect(r, cr, cr, ringPaint);
-            canvas.drawLine(r.centerX(), r.top + r.height() * 0.22f, r.centerX(), r.bottom - r.height() * 0.22f, ringPaint);
-
-            String left = it.id.equals("map_inv") ? "MAP" : "PAU";
-            String right = it.id.equals("map_inv") ? "INV" : "MENU";
-            float ts = r.height() * 0.34f;
-            drawCenteredText(canvas, left, r.left + r.width() * 0.25f, r.centerY(), ts, Color.rgb(240, 244, 248));
-            drawCenteredText(canvas, right, r.left + r.width() * 0.75f, r.centerY(), ts, Color.rgb(240, 244, 248));
-        }
-
-        private void drawStyledCircle(Canvas canvas, RectF r, String txt, int ringColor, int txtColor, boolean active) {
+        private void drawXboxDpad(Canvas canvas, RectF r, boolean active) {
             float cx = r.centerX(), cy = r.centerY();
             float rad = r.width() * 0.5f;
-            fillPaint.setColor(Color.argb(active ? 245 : 215, 24, 28, 36));
-            canvas.drawCircle(cx, cy, rad, fillPaint);
-            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 2.6f));
-            ringPaint.setColor(ringColor);
-            canvas.drawCircle(cx, cy, rad - Estilo.dp(getContext(), 1.6f), ringPaint);
+            float armW = rad * 0.62f;
+            float armL = rad * 0.96f;
+            float cr = rad * 0.16f;
 
-            float ts = txt.length() <= 1 ? rad * 0.92f
-                    : (txt.length() == 2 ? rad * 0.68f
-                    : (txt.length() <= 3 ? rad * 0.54f : rad * 0.38f));
-            drawCenteredText(canvas, txt, cx, cy, ts, txtColor);
+            fillPaint.setShader(new LinearGradient(cx, cy - armL, cx, cy + armL,
+                    Color.argb(active ? 185 : 152, 54, 60, 72),
+                    Color.argb(active ? 215 : 185, 18, 21, 28), Shader.TileMode.CLAMP));
+            RectF horiz = new RectF(cx - armL, cy - armW * 0.5f, cx + armL, cy + armW * 0.5f);
+            RectF vert = new RectF(cx - armW * 0.5f, cy - armL, cx + armW * 0.5f, cy + armL);
+            canvas.drawRoundRect(horiz, cr, cr, fillPaint);
+            canvas.drawRoundRect(vert, cr, cr, fillPaint);
+            fillPaint.setShader(null);
+
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.4f));
+            ringPaint.setColor(Color.argb(active ? 220 : 145, 220, 228, 238));
+            canvas.drawRoundRect(horiz, cr, cr, ringPaint);
+            canvas.drawRoundRect(vert, cr, cr, ringPaint);
+
+            // Centro limpio sin costuras
+            fillPaint.setColor(Color.argb(active ? 205 : 178, 30, 34, 42));
+            canvas.drawCircle(cx, cy, armW * 0.44f, fillPaint);
+            // Hendidura circular central
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.0f));
+            ringPaint.setColor(Color.argb(95, 200, 210, 222));
+            canvas.drawCircle(cx, cy, armW * 0.25f, ringPaint);
+
+            // Triángulos direccionales ▲ ▼ ◀ ▶
+            iconPaint.setStyle(Paint.Style.FILL);
+            iconPaint.setColor(Color.argb(215, 236, 240, 246));
+            float off = rad * 0.64f;
+            float ts = rad * 0.14f;
+            drawTri(canvas, cx, cy - off, ts, 0);
+            drawTri(canvas, cx, cy + off, ts, 1);
+            drawTri(canvas, cx - off, cy, ts, 2);
+            drawTri(canvas, cx + off, cy, ts, 3);
+        }
+
+        private void drawTri(Canvas canvas, float cx, float cy, float s, int dir) {
+            triPath.reset();
+            if (dir == 0) { // up
+                triPath.moveTo(cx, cy - s); triPath.lineTo(cx - s, cy + s * 0.7f); triPath.lineTo(cx + s, cy + s * 0.7f);
+            } else if (dir == 1) { // down
+                triPath.moveTo(cx, cy + s); triPath.lineTo(cx - s, cy - s * 0.7f); triPath.lineTo(cx + s, cy - s * 0.7f);
+            } else if (dir == 2) { // left
+                triPath.moveTo(cx - s, cy); triPath.lineTo(cx + s * 0.7f, cy - s); triPath.lineTo(cx + s * 0.7f, cy + s);
+            } else { // right
+                triPath.moveTo(cx + s, cy); triPath.lineTo(cx - s * 0.7f, cy - s); triPath.lineTo(cx - s * 0.7f, cy + s);
+            }
+            triPath.close();
+            canvas.drawPath(triPath, iconPaint);
+        }
+
+        private void drawGlassButtonCircle(Canvas canvas, RectF r, String txt, int accentColor, boolean active, boolean tintedText) {
+            float cx = r.centerX(), cy = r.centerY();
+            float rad = r.width() * 0.5f;
+
+            // Sombra exterior suave
+            fillPaint.setShader(new RadialGradient(cx, cy + rad * 0.06f, rad * 1.06f,
+                    Color.argb(120, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy + rad * 0.06f, rad * 1.06f, fillPaint);
+
+            // Cuerpo en cristal ahumado 3D
+            int topR = (Color.red(accentColor) + 52 * 4) / 5;
+            int topG = (Color.green(accentColor) + 58 * 4) / 5;
+            int topB = (Color.blue(accentColor) + 68 * 4) / 5;
+            fillPaint.setShader(new LinearGradient(cx, r.top, cx, r.bottom,
+                    Color.argb(active ? 235 : 192, topR, topG, topB),
+                    Color.argb(active ? 245 : 210, 18, 21, 28), Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, rad * 0.94f, fillPaint);
+            fillPaint.setShader(null);
+
+            // Brillo superior sutil (efecto domo)
+            fillPaint.setColor(Color.argb(active ? 42 : 24, 255, 255, 255));
+            canvas.drawOval(new RectF(cx - rad * 0.58f, cy - rad * 0.80f, cx + rad * 0.58f, cy - rad * 0.24f), fillPaint);
+
+            // Bisel metálico con acento Xbox fino
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.8f));
+            ringPaint.setColor(Color.argb(active ? 245 : 185,
+                    Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+            canvas.drawCircle(cx, cy, rad * 0.93f, ringPaint);
+
+            float ts = txt.length() <= 1 ? rad * 0.88f : rad * 0.56f;
+            int tc = tintedText
+                    ? Color.argb(255, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                    : Color.rgb(245, 247, 250);
+            drawCenteredText(canvas, txt, cx, cy, ts, tc);
+        }
+
+        private void drawGlassCapsule(Canvas canvas, RectF r, String glyph, boolean active) {
+            float cr = r.height() * 0.48f;
+            fillPaint.setShader(new LinearGradient(r.centerX(), r.top, r.centerX(), r.bottom,
+                    Color.argb(active ? 225 : 178, 58, 64, 76),
+                    Color.argb(active ? 235 : 196, 18, 22, 29), Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(r, cr, cr, fillPaint);
+            fillPaint.setShader(null);
+
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.4f));
+            ringPaint.setColor(Color.argb(active ? 235 : 160, 224, 232, 242));
+            canvas.drawRoundRect(r, cr, cr, ringPaint);
+
+            if ("⧉".equals(glyph)) {
+                drawIconView(canvas, r.centerX(), r.centerY(), r.height() * 0.26f);
+            } else if ("☰".equals(glyph)) {
+                drawIconMenu(canvas, r.centerX(), r.centerY(), r.height() * 0.26f);
+            } else if ("⚙".equals(glyph)) {
+                drawIconGear(canvas, r.centerX(), r.centerY(), r.height() * 0.24f);
+            } else {
+                drawCenteredText(canvas, glyph, r.centerX(), r.centerY(), r.height() * 0.42f, Color.rgb(242, 245, 250));
+            }
+        }
+
+        private void drawIconView(Canvas canvas, float cx, float cy, float s) {
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.6f));
+            ringPaint.setColor(Color.rgb(238, 242, 248));
+            canvas.drawRoundRect(new RectF(cx - s * 1.05f, cy - s * 0.85f, cx + s * 0.35f, cy + s * 0.35f), 2f, 2f, ringPaint);
+            fillPaint.setColor(Color.argb(230, 32, 36, 44));
+            RectF front = new RectF(cx - s * 0.30f, cy - s * 0.30f, cx + s * 1.05f, cy + s * 0.88f);
+            canvas.drawRoundRect(front, 2f, 2f, fillPaint);
+            canvas.drawRoundRect(front, 2f, 2f, ringPaint);
+        }
+
+        private void drawIconMenu(Canvas canvas, float cx, float cy, float s) {
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.8f));
+            ringPaint.setStrokeCap(Paint.Cap.ROUND);
+            ringPaint.setColor(Color.rgb(238, 242, 248));
+            float hw = s * 1.05f;
+            float gap = s * 0.65f;
+            canvas.drawLine(cx - hw, cy - gap, cx + hw, cy - gap, ringPaint);
+            canvas.drawLine(cx - hw, cy, cx + hw, cy, ringPaint);
+            canvas.drawLine(cx - hw, cy + gap, cx + hw, cy + gap, ringPaint);
+        }
+
+        private void drawIconGear(Canvas canvas, float cx, float cy, float s) {
+            ringPaint.setStrokeWidth(Estilo.dp(getContext(), 1.8f));
+            ringPaint.setColor(Color.rgb(244, 212, 128));
+            canvas.drawCircle(cx, cy, s * 0.72f, ringPaint);
+            for (int k = 0; k < 8; k++) {
+                double ang = k * Math.PI / 4.0;
+                float x0 = cx + (float) Math.cos(ang) * s * 0.82f;
+                float y0 = cy + (float) Math.sin(ang) * s * 0.82f;
+                float x1 = cx + (float) Math.cos(ang) * s * 1.15f;
+                float y1 = cy + (float) Math.sin(ang) * s * 1.15f;
+                canvas.drawLine(x0, y0, x1, y1, ringPaint);
+            }
         }
 
         @Override
@@ -627,35 +857,52 @@ public final class EditarTactilActivity extends Activity {
                 canvas.drawLine(0, gy, w, gy, gridPaint);
             }
 
+            Item[] list = itemsActivos();
             DisplayMetrics dm = getResources().getDisplayMetrics();
             float pillPad = 4f * dm.density;
-            for (int i = 0; i < items.length; i++) {
-                Item it = items[i];
+
+            for (int i = 0; i < list.length; i++) {
+                Item it = list[i];
                 RectF r = itemRect(it, w, h);
                 boolean active = (i == dragIdx);
-                String pillTxt = it.label;
 
-                if (it.remappable) {
-                    ActionSpec spec = findAction(it.actionKey);
-                    pillTxt = touchStyle == 1
-                            ? Idioma.t(getContext(), spec.name)
-                            : Idioma.t(getContext(), spec.shortLabel);
-                    if (touchStyle == 1) {
-                        int tc = spec.xboxLabel.length() <= 1 ? spec.xboxColor : Color.rgb(245, 247, 250);
-                        drawStyledCircle(canvas, r, spec.xboxLabel, spec.xboxColor, tc, active);
-                    } else {
-                        Bitmap b = obtenerBmp(spec.iconName);
-                        if (b != null) {
-                            dst.set(r);
-                            bmpPaint.setAlpha(active ? 255 : 225);
-                            canvas.drawBitmap(b, null, dst, bmpPaint);
-                        } else {
-                            drawStyledCircle(canvas, r, spec.shortLabel, Estilo.AMBAR, Color.rgb(248, 226, 174), active);
-                        }
+                if (touchStyle == 1) {
+                    // Mando Xbox completo SIN etiquetas/descripciones debajo
+                    if (it.shape == SHAPE_STICK) {
+                        drawXboxStick(canvas, r, active);
+                    } else if (it.shape == SHAPE_DPAD) {
+                        drawXboxDpad(canvas, r, active);
+                    } else if (it.shape == SHAPE_CIRCLE) {
+                        ActionSpec spec = findAction(XBOX_ACTIONS, it.actionKey);
+                        boolean tinted = spec.xboxLabel.length() <= 1;
+                        drawGlassButtonCircle(canvas, r, spec.xboxLabel, spec.xboxColor, active, tinted);
+                    } else if (it.shape == SHAPE_PILL) {
+                        ActionSpec spec = findAction(XBOX_ACTIONS, it.actionKey);
+                        drawGlassCapsule(canvas, r, spec.xboxLabel, active);
+                    } else if (it.shape == SHAPE_MINI) {
+                        String glyph = it.remappable ? findAction(XBOX_ACTIONS, it.actionKey).xboxLabel : it.label;
+                        drawGlassCapsule(canvas, r, glyph, active);
                     }
-                } else if (touchStyle == 1) {
-                    if (it.isPlate) drawXboxPlate(canvas, r, it, active);
-                    else drawXboxStick(canvas, r, active);
+                    if (active) {
+                        if (it.isRect()) canvas.drawRoundRect(r, r.height() * 0.48f, r.height() * 0.48f, selPaint);
+                        else canvas.drawOval(r, selPaint);
+                    }
+                    continue;
+                }
+
+                // Modo Crow Country (mantiene iconos oxidados + etiquetas)
+                String pillTxt = it.label;
+                if (it.remappable) {
+                    ActionSpec spec = findAction(CROW_ACTIONS, it.actionKey);
+                    pillTxt = Idioma.t(getContext(), spec.shortLabel);
+                    Bitmap b = obtenerBmp(spec.iconName);
+                    if (b != null) {
+                        dst.set(r);
+                        bmpPaint.setAlpha(active ? 255 : 225);
+                        canvas.drawBitmap(b, null, dst, bmpPaint);
+                    } else {
+                        drawGlassButtonCircle(canvas, r, spec.shortLabel, Estilo.AMBAR, active, true);
+                    }
                 } else {
                     if (it.bmp != null) {
                         dst.set(r);
@@ -667,7 +914,7 @@ public final class EditarTactilActivity extends Activity {
                 }
 
                 if (active) {
-                    if (it.isPlate) canvas.drawRoundRect(r, 12f, 12f, selPaint);
+                    if (it.isRect()) canvas.drawRoundRect(r, 12f, 12f, selPaint);
                     else canvas.drawOval(r, selPaint);
                 }
                 float tw = lblPaint.measureText(pillTxt);
@@ -685,6 +932,7 @@ public final class EditarTactilActivity extends Activity {
             float w = getWidth();
             float h = getHeight();
             if (w <= 0 || h <= 0) return false;
+            Item[] list = itemsActivos();
             float tx = ev.getX();
             float ty = ev.getY();
             switch (ev.getActionMasked()) {
@@ -694,8 +942,8 @@ public final class EditarTactilActivity extends Activity {
                     downX = tx;
                     downY = ty;
                     float bestDist = Float.MAX_VALUE;
-                    for (int i = items.length - 1; i >= 0; i--) {
-                        RectF r = itemRect(items[i], w, h);
+                    for (int i = list.length - 1; i >= 0; i--) {
+                        RectF r = itemRect(list[i], w, h);
                         float pad = Estilo.dp(getContext(), 8);
                         if (tx >= r.left - pad && tx <= r.right + pad && ty >= r.top - pad && ty <= r.bottom + pad) {
                             float dx = tx - r.centerX();
@@ -712,7 +960,7 @@ public final class EditarTactilActivity extends Activity {
                     invalidate();
                     return dragIdx >= 0;
                 case MotionEvent.ACTION_MOVE:
-                    if (dragIdx >= 0) {
+                    if (dragIdx >= 0 && dragIdx < list.length) {
                         if (!movedBeyondSlop) {
                             float mx = tx - downX;
                             float my = ty - downY;
@@ -721,7 +969,7 @@ public final class EditarTactilActivity extends Activity {
                             }
                         }
                         if (movedBeyondSlop) {
-                            Item it = items[dragIdx];
+                            Item it = list[dragIdx];
                             it.x = clamp01((tx + dragOffX) / w);
                             it.y = clamp01((ty + dragOffY) / h);
                             invalidate();
@@ -730,13 +978,13 @@ public final class EditarTactilActivity extends Activity {
                     }
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (dragIdx >= 0) {
+                    if (dragIdx >= 0 && dragIdx < list.length) {
                         int tapped = dragIdx;
                         boolean wasTap = !movedBeyondSlop;
                         dragIdx = -1;
                         movedBeyondSlop = false;
                         invalidate();
-                        if (wasTap && items[tapped].remappable) {
+                        if (wasTap && list[tapped].remappable) {
                             mostrarSelectorAccion(tapped);
                         }
                         return true;

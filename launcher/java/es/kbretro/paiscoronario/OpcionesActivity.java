@@ -731,6 +731,9 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_TOUCH_SCALE)
                      .remove(Ajustes.K_TOUCH_STYLE)
                      .remove(Ajustes.K_TOUCH_MAP)
+                     .remove(Ajustes.K_TOUCH_XBOX_169)
+                     .remove(Ajustes.K_TOUCH_XBOX_43)
+                     .remove(Ajustes.K_TOUCH_XBOX_MAP)
                      .remove(Ajustes.K_PAD_LAYOUT)
                      .remove(Ajustes.K_VIBRATE);
                     break;
@@ -794,6 +797,17 @@ public final class OpcionesActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    private final Runnable refrescarBsoPeriodico = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            if (seccion == SEC_SISTEMA && notaBso != null) {
+                refrescarNotaBso();
+            }
+            uiHandler.postDelayed(this, 1000L);
+        }
+    };
+
     @Override
     protected void onStart() {
         super.onStart();
@@ -806,6 +820,14 @@ public final class OpcionesActivity extends Activity {
         actualizarBtnVolver();
         if (filas != null) repintarFilas();
         MusicaLanzador.asegurar(this);
+        uiHandler.removeCallbacks(refrescarBsoPeriodico);
+        uiHandler.postDelayed(refrescarBsoPeriodico, 750L);
+    }
+
+    @Override
+    protected void onPause() {
+        uiHandler.removeCallbacks(refrescarBsoPeriodico);
+        super.onPause();
     }
 
     @Override

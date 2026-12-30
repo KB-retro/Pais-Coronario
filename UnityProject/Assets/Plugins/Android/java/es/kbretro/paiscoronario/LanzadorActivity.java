@@ -90,11 +90,23 @@ public final class LanzadorActivity extends Activity {
     private Surface introSurface;
     private boolean introActiva;
     private boolean introSaltable;
+    private boolean esperandoPostIntro;
+    private boolean bsoAutoRecuperado;
+    private TextView avisoBso;
     private int introRawId;
     private int introVideoW = 1280;
     private int introVideoH = 720;
     private final Handler introHandler = new Handler(Looper.getMainLooper());
     private final Runnable introTimeout = () -> cerrarIntro(false);
+    private final Runnable arrancarBsoPostIntro = () -> {
+        esperandoPostIntro = false;
+        if (!isFinishing() && !isDestroyed() && !introActiva) {
+            MusicaLanzador.entrar(LanzadorActivity.this);
+            intentarRecuperarBsoSiFalta();
+            introHandler.postDelayed(this::actualizarAvisoBso, 1200L);
+        }
+    };
+    private final Runnable verificarBsoLauncher = this::actualizarAvisoBso;
 
     /** Efectos atmosféricos sutiles sobre el fondo real del lanzador:
      *  parpadeo cálido en las lámparas/linterna reales y algún cuervo lejano ocasional. */
@@ -497,6 +509,20 @@ public final class LanzadorActivity extends Activity {
 
         construirDialogoSalir();
 
+        avisoBso = Estilo.texto(this, "", 11.5f, Estilo.AMBAR, true);
+        GradientDrawable bgBso = Estilo.fondo(this, Color.argb(215, 28, 16, 12), 14);
+        bgBso.setStroke(Estilo.dp(this, 1), Color.argb(180, 240, 168, 64));
+        avisoBso.setBackground(bgBso);
+        avisoBso.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 5), Estilo.dp(this, 12), Estilo.dp(this, 5));
+        avisoBso.setGravity(Gravity.CENTER);
+        avisoBso.setFocusable(false);
+        avisoBso.setVisibility(View.GONE);
+        avisoBso.setOnClickListener(v -> startActivity(
+                new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, OpcionesActivity.SEC_SISTEMA)));
+        FrameLayout.LayoutParams lpBso = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lpBso.topMargin = Estilo.dp(this, 12);
+        raiz.addView(avisoBso, lpBso);
+
         setContentView(raiz);
         Estilo.pantallaCompleta(this);
 
@@ -509,6 +535,8 @@ public final class LanzadorActivity extends Activity {
             iniciarIntroVideo(rawIntro);
         } else {
             botones[ultimo].requestFocus();
+            intentarRecuperarBsoSiFalta();
+            introHandler.postDelayed(verificarBsoLauncher, 1200L);
             if (importarIntent) {
                 raiz.post(() -> mostrarDialogoImportar(false));
             }
@@ -832,14 +860,67 @@ public final class LanzadorActivity extends Activity {
                     })
                     .start();
         }
-        introHandler.postDelayed(() -> {
-            if (!isFinishing() && !isDestroyed() && !introActiva) {
-                MusicaLanzador.entrar(LanzadorActivity.this);
-            }
-        }, 300L);
+        esperandoPostIntro = true;
+        introHandler.removeCallbacks(arrancarBsoPostIntro);
+        introHandler.removeCallbacks(verificarBsoLauncher);
+        introHandler.postDelayed(arrancarBsoPostIntro, 180L);
         if (fondoVivo != null) fondoVivo.iniciar();
         Estilo.pantallaCompleta(this);
         if (botones[ultimo] != null) botones[ultimo].requestFocus();
+    }
+
+    private void actualizarAvisoBso() {
+        if (avisoBso == null || isFinishing() || isDestroyed()) return;
+        if (introActiva || esperandoPostIntro || !Ajustes.musicaLanzador(this) || MusicaLanzador.estaSonando()) {
+            avisoBso.setVisibility(View.GONE);
+            return;
+        }
+        avisoBso.setText("🔇 " + MusicaLanzador.estado(this));
+        avisoBso.setVisibility(View.VISIBLE);
+        avisoBso.bringToFront();
+    }
+
+    private void intentarRecuperarBsoSiFalta() {
+        if (bsoAutoRecuperado || !Ajustes.musicaLanzador(this)) return;
+        if (MusicaLanzador.hayPista(this)) return;
+        if (!"dir".equals(Ajustes.dataSource(this))) return;
+        String savedUri = Ajustes.safUri(this);
+        if (savedUri == null || savedUri.isEmpty()) return;
+        bsoAutoRecuperado = true;
+        final Uri treeUri = Uri.parse(savedUri);
+        new Thread(() -> {
+            try {
+                String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                String[] foundDataDoc = { null };
+                String[] foundBsoDoc = { null };
+                String[] foundBsoExt = { ".mp3" };
+                int[] bestBsoPrio = { 0 };
+                buscarEnArbolSaf(treeUri, rootDocId, 0, foundDataDoc, foundBsoDoc, foundBsoExt, bestBsoPrio);
+                if (foundBsoDoc[0] != null) {
+                    File bsoDir = Ajustes.carpetaBso(this);
+                    if (!bsoDir.exists()) bsoDir.mkdirs();
+                    File bsoTmp = new File(bsoDir, "bso_tema.tmp");
+                    Uri bsoUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, foundBsoDoc[0]);
+                    long escrito = copiarUriAArchivo(bsoUri, bsoTmp);
+                    if (escrito > 200 * 1024L) {
+                        limpiarBsoAnterior(bsoDir, bsoTmp);
+                        File dst = new File(bsoDir, "bso_tema" + foundBsoExt[0]);
+                        if (bsoTmp.renameTo(dst)) {
+                            introHandler.post(() -> {
+                                if (!isFinishing() && !isDestroyed() && !introActiva) {
+                                    MusicaLanzador.recargar(LanzadorActivity.this);
+                                    introHandler.postDelayed(verificarBsoLauncher, 1000L);
+                                }
+                            });
+                        } else {
+                            bsoTmp.delete();
+                        }
+                    } else {
+                        bsoTmp.delete();
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }, "bso-autorecover").start();
     }
 
     // ------------------------------------------------------------------ jugar / importar
@@ -1482,7 +1563,7 @@ public final class LanzadorActivity extends Activity {
     private void buscarEnArbolSaf(Uri treeUri, String dirDocId, int depth,
                                   String[] foundDataDoc, String[] foundBsoDoc,
                                   String[] foundBsoExt, int[] bestBsoPrio) {
-        if (depth > 3) return;
+        if (depth > 5) return;
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
         String[] cols = {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -1634,6 +1715,8 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onDestroy() {
         introHandler.removeCallbacks(introTimeout);
+        introHandler.removeCallbacks(arrancarBsoPostIntro);
+        introHandler.removeCallbacks(verificarBsoLauncher);
         liberarReproductorIntro();
         super.onDestroy();
     }
@@ -1680,7 +1763,11 @@ public final class LanzadorActivity extends Activity {
             }
             return;
         }
-        MusicaLanzador.asegurar(this);
+        if (!esperandoPostIntro) {
+            MusicaLanzador.asegurar(this);
+            introHandler.removeCallbacks(verificarBsoLauncher);
+            introHandler.postDelayed(verificarBsoLauncher, 1000L);
+        }
         if (fondo != null) {
             int bgId = Estilo.fondoPantalla(this);
             if (bgId != 0) fondo.setImageResource(bgId);
@@ -1773,7 +1860,7 @@ public final class LanzadorActivity extends Activity {
         super.onWindowFocusChanged(tiene);
         if (tiene) {
             Estilo.pantallaCompleta(this);
-            if (!introActiva) {
+            if (!introActiva && !esperandoPostIntro) {
                 MusicaLanzador.asegurar(this);
             }
         }

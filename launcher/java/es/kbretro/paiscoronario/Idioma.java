@@ -515,6 +515,10 @@ final class Idioma {
                 "触控按键已保存",
                 "觸控按鍵已儲存");
         p("Intercambiado:", "Swapped:", "Échangé :", "Getauscht:", "Trocado:", "Scambiato:", "入れ替え:", "교체됨:", "已交换:", "已交換:");
+        p("Botiquín / Y", "Medkit / Y", "Soin / Y", "Heilung / Y", "Kit médico / Y", "Cura / Y", "回復 / Y", "회복 / Y", "急救 / Y", "急救 / Y");
+        p("Botón RB", "RB button", "Bouton RB", "RB-Taste", "Botão RB", "Pulsante RB", "RB ボタン", "RB 버튼", "RB 键", "RB 鍵");
+        p("Gatillo LT (Apuntar)", "LT trigger (Aim)", "Gâchette LT (Viser)", "LT-Trigger (Zielen)", "Gatilho LT (Mirar)", "Grilletto LT (Mira)", "LT トリガー (構え)", "LT 트리거 (조준)", "LT 扳机 (瞄准)", "LT 扳機 (瞄準)");
+        p("Gatillo RT (Disparo/Recarga)", "RT trigger (Shoot/Reload)", "Gâchette RT (Tir/Rech.)", "RT-Trigger (Schuss/Nachl.)", "Gatilho RT (Atirar/Rec.)", "Grilletto RT (Spara/Ric.)", "RT トリガー (射撃/リロード)", "RT 트리거 (발사/재장전)", "RT 扳机 (射击/装弹)", "RT 扳機 (射擊/裝彈)");
 
         // Estado BSO
         p("BSO: desactivada", "BGM: off", "Musique : off", "Musik: aus", "Música: desativada", "Musica: off", "BGM: オフ", "배경음: 끄기", "背景音乐：关", "背景音樂：關");
