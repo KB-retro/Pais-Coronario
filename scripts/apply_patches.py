@@ -93,6 +93,13 @@ def main():
             if fname.endswith((".png", ".jpg", ".jpeg")):
                 copy_if_changed(os.path.join(res_src, fname), os.path.join(res_dst, fname))
 
+    raw_src = os.path.join(REPO_ROOT, "launcher", "res", "raw")
+    raw_dst = os.path.join(proj, "LauncherRes", "raw")
+    if os.path.isdir(raw_src):
+        for fname in os.listdir(raw_src):
+            if fname.lower().endswith(".mp4"):
+                copy_if_changed(os.path.join(raw_src, fname), os.path.join(raw_dst, fname))
+
     manifest_src = os.path.join(REPO_ROOT, "UnityProject", "Assets", "Plugins", "Android", "AndroidManifest.xml")
     manifest_dst = os.path.join(assets, "Plugins", "Android", "AndroidManifest.xml")
     if os.path.isfile(manifest_src) and os.path.abspath(manifest_src) != os.path.abspath(manifest_dst):

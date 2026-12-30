@@ -44,6 +44,7 @@ final class Ajustes {
     static final String K_SAF_URI       = "PC_SafTreeUri";      // URI del .zip o carpeta importada
     static final String K_DATA_SOURCE   = "PC_DataSource";      // "", "zip", "dir"
     static final String K_OBB_ID        = "PC_ObbManifestId";   // ID de manifiesto OBB compilado
+    static final String K_INTRO_VISTA   = "PC_IntroVista";      // true tras ver la intro una vez
 
     private Ajustes() {}
 
@@ -251,4 +252,7 @@ final class Ajustes {
 
     static String obbId(Context c) { return prefs(c).getString(K_OBB_ID, ""); }
     static void setObbId(Context c, String v) { prefs(c).edit().putString(K_OBB_ID, v == null ? "" : v).apply(); sincronizarArchivo(c); }
+
+    static boolean introVista(Context c) { return prefs(c).getBoolean(K_INTRO_VISTA, false); }
+    static void setIntroVista(Context c, boolean v) { prefs(c).edit().putBoolean(K_INTRO_VISTA, v).apply(); }
 }

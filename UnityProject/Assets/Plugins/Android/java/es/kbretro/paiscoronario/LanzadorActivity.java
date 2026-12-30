@@ -11,7 +11,10 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,6 +25,8 @@ import android.provider.OpenableColumns;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -76,6 +81,18 @@ public final class LanzadorActivity extends Activity {
     private volatile boolean importando;
     private static boolean haIniciado;
     private static int ultimo;
+
+    private FrameLayout overlayIntro;
+    private TextureView introVideoView;
+    private MediaPlayer introPlayer;
+    private Surface introSurface;
+    private boolean introActiva;
+    private boolean introSaltable;
+    private int introRawId;
+    private int introVideoW = 1280;
+    private int introVideoH = 720;
+    private final Handler introHandler = new Handler(Looper.getMainLooper());
+    private final Runnable introTimeout = () -> cerrarIntro(false);
 
     /** Efectos atmosféricos sutiles sobre el fondo real del lanzador:
      *  parpadeo cálido en las lámparas/linterna reales y algún cuervo lejano ocasional. */
@@ -368,6 +385,7 @@ public final class LanzadorActivity extends Activity {
         }
         Ajustes.sincronizarArchivo(this);
 
+        final boolean esArranqueApp = !haIniciado;
         if (!haIniciado) {
             haIniciado = true;
             ultimo = (leerUltimoGuardadoEtiqueta() != null) ? 1 : 0;
@@ -479,10 +497,18 @@ public final class LanzadorActivity extends Activity {
 
         setContentView(raiz);
         Estilo.pantallaCompleta(this);
-        botones[ultimo].requestFocus();
 
-        if (getIntent().getBooleanExtra("importar_datos", false)) {
-            raiz.post(() -> mostrarDialogoImportar(false));
+        boolean importarIntent = getIntent().getBooleanExtra("importar_datos", false);
+        int rawIntro = (esArranqueApp && !importarIntent)
+                ? getResources().getIdentifier("intro_productora", "raw", getPackageName())
+                : 0;
+        if (rawIntro != 0) {
+            iniciarIntroVideo(rawIntro);
+        } else {
+            botones[ultimo].requestFocus();
+            if (importarIntent) {
+                raiz.post(() -> mostrarDialogoImportar(false));
+            }
         }
     }
 
@@ -629,6 +655,172 @@ public final class LanzadorActivity extends Activity {
         overlaySalir.setVisibility(View.GONE);
         if (botones[ultimo] != null) botones[ultimo].requestFocus();
         Estilo.pantallaCompleta(this);
+    }
+
+    // ------------------------------------------------------------------ intro productora
+
+    private void iniciarIntroVideo(int rawId) {
+        introActiva = true;
+        introSaltable = Ajustes.introVista(this);
+        introRawId = rawId;
+
+        overlayIntro = new FrameLayout(this);
+        overlayIntro.setBackgroundColor(Color.BLACK);
+        overlayIntro.setClickable(true);
+        overlayIntro.setFocusable(false);
+
+        introVideoView = new TextureView(this);
+        introVideoView.setOpaque(true);
+        introVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
+                arrancarReproductorIntro(st);
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture st, int width, int height) {
+                ajustarTamanoVideoIntro(introVideoW, introVideoH);
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                liberarReproductorIntro();
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+        });
+
+        overlayIntro.addView(introVideoView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        overlayIntro.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) ->
+                ajustarTamanoVideoIntro(introVideoW, introVideoH));
+
+        if (introSaltable) {
+            TextView saltar = Estilo.texto(this, "Ⓑ Saltar", 12, Estilo.TEXTO, true);
+            GradientDrawable bg = Estilo.fondo(this, Color.argb(170, 10, 12, 18), 14);
+            bg.setStroke(Estilo.dp(this, 1), Color.argb(110, 240, 168, 64));
+            saltar.setBackground(bg);
+            saltar.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 5), Estilo.dp(this, 12), Estilo.dp(this, 5));
+            saltar.setOnClickListener(v -> cerrarIntro(false));
+            FrameLayout.LayoutParams lpSaltar = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            lpSaltar.rightMargin = Estilo.dp(this, 16);
+            lpSaltar.bottomMargin = Estilo.dp(this, 14);
+            overlayIntro.addView(saltar, lpSaltar);
+        }
+
+        raiz.addView(overlayIntro, new FrameLayout.LayoutParams(-1, -1));
+        overlayIntro.bringToFront();
+
+        introHandler.removeCallbacks(introTimeout);
+        introHandler.postDelayed(introTimeout, 18_000L);
+    }
+
+    private void arrancarReproductorIntro(SurfaceTexture st) {
+        if (!introActiva) return;
+        liberarReproductorIntro();
+        try (AssetFileDescriptor afd = getResources().openRawResourceFd(introRawId)) {
+            if (afd == null) {
+                cerrarIntro(false);
+                return;
+            }
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build());
+            mp.setOnVideoSizeChangedListener((player, w, h) -> {
+                if (w > 0 && h > 0) ajustarTamanoVideoIntro(w, h);
+            });
+            mp.setOnCompletionListener(player -> cerrarIntro(true));
+            mp.setOnErrorListener((player, what, extra) -> {
+                android.util.Log.w("CrowCountry", "Intro video error " + what + "/" + extra);
+                cerrarIntro(false);
+                return true;
+            });
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            introSurface = new Surface(st);
+            mp.setSurface(introSurface);
+            mp.prepare();
+            introPlayer = mp;
+            int vw = mp.getVideoWidth();
+            int vh = mp.getVideoHeight();
+            if (vw > 0 && vh > 0) ajustarTamanoVideoIntro(vw, vh);
+            mp.setVolume(1.0f, 1.0f);
+            mp.start();
+            mp.setVolume(1.0f, 1.0f);
+        } catch (Throwable t) {
+            android.util.Log.w("CrowCountry", "No se pudo reproducir la intro", t);
+            cerrarIntro(false);
+        }
+    }
+
+    private void ajustarTamanoVideoIntro(int vw, int vh) {
+        if (vw <= 0 || vh <= 0) return;
+        introVideoW = vw;
+        introVideoH = vh;
+        if (overlayIntro == null || introVideoView == null) return;
+        int cw = overlayIntro.getWidth();
+        int ch = overlayIntro.getHeight();
+        if (cw <= 0 || ch <= 0) return;
+
+        float videoAspect = (float) vw / vh;
+        float viewAspect = (float) cw / ch;
+        int tw, th;
+        if (viewAspect > videoAspect) {
+            th = ch;
+            tw = Math.round(ch * videoAspect);
+        } else {
+            tw = cw;
+            th = Math.round(cw / videoAspect);
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) introVideoView.getLayoutParams();
+        if (lp == null || lp.width != tw || lp.height != th || lp.gravity != Gravity.CENTER) {
+            introVideoView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        }
+    }
+
+    private void liberarReproductorIntro() {
+        MediaPlayer mp = introPlayer;
+        introPlayer = null;
+        if (mp != null) {
+            try { mp.setOnCompletionListener(null); } catch (RuntimeException ignored) {}
+            try { mp.setOnErrorListener(null); } catch (RuntimeException ignored) {}
+            try { mp.setOnVideoSizeChangedListener(null); } catch (RuntimeException ignored) {}
+            try { mp.stop(); } catch (IllegalStateException ignored) {}
+            try { mp.release(); } catch (RuntimeException ignored) {}
+        }
+        Surface s = introSurface;
+        introSurface = null;
+        if (s != null) {
+            try { s.release(); } catch (RuntimeException ignored) {}
+        }
+    }
+
+    private void cerrarIntro(boolean completado) {
+        if (!introActiva) return;
+        introActiva = false;
+        introHandler.removeCallbacks(introTimeout);
+        liberarReproductorIntro();
+        if (completado) {
+            Ajustes.setIntroVista(this, true);
+        }
+        final FrameLayout overlay = overlayIntro;
+        overlayIntro = null;
+        introVideoView = null;
+        if (overlay != null) {
+            overlay.animate()
+                    .alpha(0f)
+                    .setDuration(220L)
+                    .withEndAction(() -> {
+                        if (raiz != null) raiz.removeView(overlay);
+                    })
+                    .start();
+        }
+        MusicaLanzador.entrar(this);
+        if (fondoVivo != null) fondoVivo.iniciar();
+        Estilo.pantallaCompleta(this);
+        if (botones[ultimo] != null) botones[ultimo].requestFocus();
     }
 
     // ------------------------------------------------------------------ jugar / importar
@@ -1391,20 +1583,56 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        MusicaLanzador.entrar(this);
-        if (fondoVivo != null) fondoVivo.iniciar();
+        if (!introActiva) {
+            MusicaLanzador.entrar(this);
+            if (fondoVivo != null) fondoVivo.iniciar();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (introActiva && introPlayer != null) {
+            try {
+                if (introPlayer.isPlaying()) introPlayer.pause();
+            } catch (IllegalStateException ignored) {}
+        }
+        super.onPause();
     }
 
     @Override
     protected void onStop() {
-        if (fondoVivo != null) fondoVivo.detener();
-        MusicaLanzador.salir(this);
+        if (introActiva) {
+            if (introPlayer != null) {
+                try {
+                    if (introPlayer.isPlaying()) introPlayer.pause();
+                } catch (IllegalStateException ignored) {}
+            }
+        } else {
+            if (fondoVivo != null) fondoVivo.detener();
+            MusicaLanzador.salir(this);
+        }
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        introHandler.removeCallbacks(introTimeout);
+        liberarReproductorIntro();
+        super.onDestroy();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (introActiva) {
+            Estilo.pantallaCompleta(this);
+            if (introPlayer != null) {
+                try {
+                    if (!introPlayer.isPlaying()) introPlayer.start();
+                } catch (IllegalStateException ignored) {}
+            }
+            return;
+        }
         MusicaLanzador.asegurar(this);
         if (fondo != null) {
             int bgId = Estilo.fondoPantalla(this);
@@ -1417,6 +1645,20 @@ public final class LanzadorActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (introActiva) {
+            int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || k == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                return super.dispatchKeyEvent(e);
+            }
+            if (introSaltable && e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()
+                    && (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK
+                    || k == KeyEvent.KEYCODE_ESCAPE)) {
+                cerrarIntro(false);
+            }
+            return true;
+        }
+
         int k = e.getKeyCode();
         boolean salirAbierto = (overlaySalir != null && overlaySalir.getVisibility() == View.VISIBLE);
 
@@ -1484,7 +1726,9 @@ public final class LanzadorActivity extends Activity {
         super.onWindowFocusChanged(tiene);
         if (tiene) {
             Estilo.pantallaCompleta(this);
-            MusicaLanzador.asegurar(this);
+            if (!introActiva) {
+                MusicaLanzador.asegurar(this);
+            }
         }
     }
 }

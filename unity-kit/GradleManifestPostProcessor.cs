@@ -52,6 +52,34 @@ namespace UnityAndroidPortingKit
             }
             Debug.Log($"[PaisCoronario] Copied {copied} launcher drawables from {srcDir} into Gradle project");
 
+            string[] rawSources =
+            {
+                Path.GetFullPath(Path.Combine(Application.dataPath, "../LauncherRes/raw")),
+                Path.GetFullPath(Path.Combine(Application.dataPath, "../../launcher/res/raw"))
+            };
+            string rawSrcDir = null;
+            foreach (string candidate in rawSources)
+            {
+                if (Directory.Exists(candidate))
+                {
+                    rawSrcDir = candidate;
+                    break;
+                }
+            }
+            if (!string.IsNullOrEmpty(rawSrcDir))
+            {
+                string rawDstDir = Path.Combine(path, "src/main/res/raw");
+                Directory.CreateDirectory(rawDstDir);
+                int rawCopied = 0;
+                foreach (string file in Directory.GetFiles(rawSrcDir))
+                {
+                    if (Path.GetExtension(file).ToLowerInvariant() != ".mp4") continue;
+                    File.Copy(file, Path.Combine(rawDstDir, Path.GetFileName(file)), true);
+                    rawCopied++;
+                }
+                Debug.Log($"[PaisCoronario] Copied {rawCopied} launcher raw assets from {rawSrcDir} into Gradle project");
+            }
+
             string[] manifests =
             {
                 Path.Combine(path, "src/main/AndroidManifest.xml"),
