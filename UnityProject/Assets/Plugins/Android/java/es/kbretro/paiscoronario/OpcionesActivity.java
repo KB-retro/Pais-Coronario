@@ -17,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -39,6 +40,7 @@ public final class OpcionesActivity extends Activity {
 
     private int seccion;
     private LinearLayout pestanas, filas;
+    private View btnVolver;
     private Estilo.SmoothScrollView desplazar;
     private TextView aviso;
     private TextView notaBso;
@@ -51,6 +53,12 @@ public final class OpcionesActivity extends Activity {
                     .withEndAction(() -> aviso.setVisibility(View.GONE)).start();
         }
     };
+
+    private void actualizarBtnVolver() {
+        if (btnVolver != null) {
+            btnVolver.setVisibility(Estilo.mostrarVolverTactil(this) ? View.VISIBLE : View.GONE);
+        }
+    }
 
     private void refrescarNotaBso() {
         if (notaBso != null) {
@@ -87,12 +95,34 @@ public final class OpcionesActivity extends Activity {
         panel.setPadding(Estilo.dp(this, esCuad ? 20 : 24), Estilo.dp(this, esCuad ? 18 : 20),
                 Estilo.dp(this, esCuad ? 20 : 24), Estilo.dp(this, esCuad ? 16 : 18));
 
+        LinearLayout cabecera = new LinearLayout(this);
+        cabecera.setOrientation(LinearLayout.HORIZONTAL);
+        cabecera.setGravity(Gravity.CENTER_VERTICAL);
+        cabecera.setClipChildren(false);
+        cabecera.setClipToPadding(false);
+
+        btnVolver = Estilo.botonVolver(this, this::finish);
+        LinearLayout.LayoutParams lpBack = new LinearLayout.LayoutParams(Estilo.dp(this, 42), Estilo.dp(this, 34));
+        lpBack.rightMargin = Estilo.dp(this, 6);
+        cabecera.addView(btnVolver, lpBack);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.setFillViewport(true);
+        hsv.setFocusable(false);
+        hsv.setClipChildren(false);
+        hsv.setClipToPadding(false);
+
         pestanas = new LinearLayout(this);
         pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
         pestanas.setClipChildren(false);
         pestanas.setClipToPadding(false);
         pestanas.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 4));
-        panel.addView(pestanas);
+        hsv.addView(pestanas, new FrameLayout.LayoutParams(-2, -2));
+        cabecera.addView(hsv, new LinearLayout.LayoutParams(0, -2, 1f));
+        panel.addView(cabecera, new LinearLayout.LayoutParams(-1, -2));
+        actualizarBtnVolver();
 
         desplazar = new Estilo.SmoothScrollView(this);
         filas = new LinearLayout(this);
@@ -160,6 +190,7 @@ public final class OpcionesActivity extends Activity {
     }
 
     private void mostrar() {
+        actualizarBtnVolver();
         uiHandler.removeCallbacks(ocultarAviso);
         if (aviso != null) aviso.setVisibility(View.GONE);
         notaBso = null;
@@ -190,22 +221,12 @@ public final class OpcionesActivity extends Activity {
         final Context c = this;
         switch (seccion) {
             case 0:
-                fila(Idioma.t(c, "Música del lanzador"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.MUSICA));
-                notaBso = nota(MusicaLanzador.estado(c));
-                refrescarNotaBso();
-                Button btnBso = Estilo.boton(this, Idioma.t(c, "🎵  Elegir música del lanzador (.mp3 / .ogg)"), false);
-                Estilo.foco(btnBso, 8, () -> desplazar.centrarSuave(btnBso));
-                btnBso.setOnClickListener(v -> abrirSelectorBso());
-                LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(-1, -2);
-                lpb.topMargin = Estilo.dp(this, 2);
-                lpb.bottomMargin = Estilo.dp(this, 6);
-                filas.addView(btnBso, lpb);
                 int nLogros = Logros.desbloqueados(c).size();
                 Button btnLogros = Estilo.boton(this, "🏆  " + Idioma.t(c, "Logros") + " (" + nLogros + " / " + Logros.TODOS.length + ")", false);
                 Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
-                lpl.topMargin = Estilo.dp(this, 2);
+                lpl.topMargin = Estilo.dp(this, 6);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
                 Button btnImportar = Estilo.boton(this, Idioma.t(c, "📁  Importar datos de PC (.zip / carpeta)"), false);
@@ -219,12 +240,21 @@ public final class OpcionesActivity extends Activity {
                 LinearLayout.LayoutParams lpi = new LinearLayout.LayoutParams(-1, -2);
                 lpi.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnImportar, lpi);
-                restablecer();
                 break;
 
             case 1:
                 fila(Idioma.t(c, "Idioma"), Idioma.opciones(c), new PrefValor(c, PrefValor.LANGUAGE));
                 fila(Idioma.t(c, "Contador de FPS"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.FPS_COUNTER));
+                fila(Idioma.t(c, "Música del lanzador"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.MUSICA));
+                notaBso = nota(MusicaLanzador.estado(c));
+                refrescarNotaBso();
+                Button btnBso = Estilo.boton(this, Idioma.t(c, "🎵  Elegir música del lanzador (.mp3 / .ogg)"), false);
+                Estilo.foco(btnBso, 8, () -> desplazar.centrarSuave(btnBso));
+                btnBso.setOnClickListener(v -> abrirSelectorBso());
+                LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(-1, -2);
+                lpb.topMargin = Estilo.dp(this, 2);
+                lpb.bottomMargin = Estilo.dp(this, 6);
+                filas.addView(btnBso, lpb);
                 restablecer();
                 break;
 
@@ -484,6 +514,7 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case TOUCH:
                     Ajustes.setTouchMode(c, v);
+                    actualizarBtnVolver();
                     break;
                 case UPSCALER:
                     Ajustes.setUpscaler(c, v);
@@ -654,6 +685,7 @@ public final class OpcionesActivity extends Activity {
             }
             Ajustes.setMusicaLanzador(this, true);
             MusicaLanzador.recargar(this);
+            repintarFilas();
             refrescarNotaBso();
             uiHandler.postDelayed(this::refrescarNotaBso, 750L);
             mostrarAviso(Idioma.t(this, "✓ Música del lanzador actualizada"));
@@ -668,12 +700,10 @@ public final class OpcionesActivity extends Activity {
         b.setOnClickListener(v -> {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {
-                case 0:
-                    e.remove(Ajustes.K_MUSICA);
-                    break;
                 case 1:
                     e.remove(Ajustes.K_LANGUAGE)
-                     .remove(Ajustes.K_FPS_COUNTER);
+                     .remove(Ajustes.K_FPS_COUNTER)
+                     .remove(Ajustes.K_MUSICA);
                     break;
                 case 2:
                     e.remove(Ajustes.K_ASPECT)
@@ -763,6 +793,7 @@ public final class OpcionesActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        actualizarBtnVolver();
         MusicaLanzador.asegurar(this);
     }
 

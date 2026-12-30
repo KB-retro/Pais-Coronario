@@ -3,12 +3,15 @@ package es.kbretro.paiscoronario;
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 /** Pantalla de logros de Steam de Crow Country desde el lanzador. */
 public final class LogrosActivity extends Activity {
+    private View btnVolver;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -22,7 +25,8 @@ public final class LogrosActivity extends Activity {
         fondo.setAlpha(0.35f);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout panel = Logros.construirPanel(this, false);
+        LinearLayout panel = Logros.construirPanel(this, false, this::finish);
+        btnVolver = panel.findViewById(Logros.ID_BTN_VOLVER);
         int[] sz = Estilo.tamanoPanel(this, false);
         FrameLayout.LayoutParams lpRaiz = new FrameLayout.LayoutParams(sz[0], sz[1], android.view.Gravity.CENTER);
         raiz.addView(panel, lpRaiz);
@@ -55,6 +59,9 @@ public final class LogrosActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (btnVolver != null) {
+            btnVolver.setVisibility(Estilo.mostrarVolverTactil(this) ? View.VISIBLE : View.GONE);
+        }
         MusicaLanzador.asegurar(this);
     }
 

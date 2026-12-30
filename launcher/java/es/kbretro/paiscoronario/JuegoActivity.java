@@ -22,6 +22,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -493,7 +494,14 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     private FrameLayout overlayMenu;
     private LinearLayout pestanasMenu, filasMenu;
+    private View btnVolverMenu;
     private Estilo.SmoothScrollView scrollMenu;
+
+    private void actualizarBtnVolverMenu() {
+        if (btnVolverMenu != null) {
+            btnVolverMenu.setVisibility(Estilo.mostrarVolverTactil(this) ? View.VISIBLE : View.GONE);
+        }
+    }
     private TextView avisoMenu;
     private View avisoJuegoActual;
     private Runnable ocultarAvisoJuego;
@@ -973,12 +981,34 @@ public class JuegoActivity extends UnityPlayerActivity {
         card.setBackground(Estilo.panel(this));
         card.setPadding(Estilo.dp(this, 26), Estilo.dp(this, 22), Estilo.dp(this, 26), Estilo.dp(this, 20));
 
+        LinearLayout cabeceraMenu = new LinearLayout(this);
+        cabeceraMenu.setOrientation(LinearLayout.HORIZONTAL);
+        cabeceraMenu.setGravity(Gravity.CENTER_VERTICAL);
+        cabeceraMenu.setClipChildren(false);
+        cabeceraMenu.setClipToPadding(false);
+
+        btnVolverMenu = Estilo.botonVolver(this, this::toggleMenu);
+        LinearLayout.LayoutParams lpBack = new LinearLayout.LayoutParams(Estilo.dp(this, 42), Estilo.dp(this, 34));
+        lpBack.rightMargin = Estilo.dp(this, 6);
+        cabeceraMenu.addView(btnVolverMenu, lpBack);
+
+        HorizontalScrollView hsvMenu = new HorizontalScrollView(this);
+        hsvMenu.setHorizontalScrollBarEnabled(false);
+        hsvMenu.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsvMenu.setFillViewport(true);
+        hsvMenu.setFocusable(false);
+        hsvMenu.setClipChildren(false);
+        hsvMenu.setClipToPadding(false);
+
         pestanasMenu = new LinearLayout(this);
         pestanasMenu.setGravity(Gravity.CENTER_HORIZONTAL);
         pestanasMenu.setClipChildren(false);
         pestanasMenu.setClipToPadding(false);
         pestanasMenu.setPadding(0, Estilo.dp(this, 2), 0, Estilo.dp(this, 4));
-        card.addView(pestanasMenu);
+        hsvMenu.addView(pestanasMenu, new FrameLayout.LayoutParams(-2, -2));
+        cabeceraMenu.addView(hsvMenu, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(cabeceraMenu, new LinearLayout.LayoutParams(-1, -2));
+        actualizarBtnVolverMenu();
 
         scrollMenu = new Estilo.SmoothScrollView(this);
         filasMenu = new LinearLayout(this);
@@ -1073,6 +1103,7 @@ public class JuegoActivity extends UnityPlayerActivity {
 
     private void pintarSeccionMenu() {
         if (pestanasMenu == null || filasMenu == null) return;
+        actualizarBtnVolverMenu();
         uiHandler.removeCallbacks(ocultarAvisoMenu);
         if (avisoMenu != null) avisoMenu.setVisibility(View.GONE);
         if (scrollMenu != null) {
@@ -1282,7 +1313,11 @@ public class JuegoActivity extends UnityPlayerActivity {
                         Idioma.ta(this, "Auto", "Siempre", "Desactivados"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(2, Ajustes.touchMode(JuegoActivity.this))); }
-                            public void poner(int v) { Ajustes.setTouchMode(JuegoActivity.this, v); notificarUnity(); }
+                            public void poner(int v) {
+                                Ajustes.setTouchMode(JuegoActivity.this, v);
+                                actualizarBtnVolverMenu();
+                                notificarUnity();
+                            }
                         });
                 botonAccion(Idioma.t(this, "✋  Editar posición de controles táctiles"), false,
                         () -> startActivityForResult(new Intent(this, EditarTactilActivity.class), REQ_EDIT_TOUCH));

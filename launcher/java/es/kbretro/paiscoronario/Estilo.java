@@ -647,6 +647,68 @@ final class Estilo {
         return false;
     }
 
+    /** ¿Mostrar botón táctil de volver en menús? Activo sin mando físico o con táctil siempre visible. */
+    static boolean mostrarVolverTactil(Context c) {
+        return !hayMando() || Ajustes.touchMode(c) == 1;
+    }
+
+    /** Botón táctil compacto de volver (←) con placa metálica y flecha vectorial nítida. */
+    static View botonVolver(Context c, Runnable alPulsar) {
+        final Paint sombra = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sombra.setStyle(Paint.Style.STROKE);
+        sombra.setStrokeCap(Paint.Cap.ROUND);
+        sombra.setStrokeJoin(Paint.Join.ROUND);
+        sombra.setStrokeWidth(dp(c, 2.3f));
+        sombra.setColor(Color.argb(200, 0, 0, 0));
+
+        final Paint trazo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        trazo.setStyle(Paint.Style.STROKE);
+        trazo.setStrokeCap(Paint.Cap.ROUND);
+        trazo.setStrokeJoin(Paint.Join.ROUND);
+        trazo.setStrokeWidth(dp(c, 2.3f));
+        trazo.setColor(TEXTO);
+
+        final float offY = dp(c, 1);
+
+        View btn = new View(c) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                setAlpha(pressed ? 0.68f : 1f);
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float w = getWidth();
+                float h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float cx = w * 0.5f;
+                float cy = h * 0.5f;
+                float r = Math.min(w, h) * 0.24f;
+                float head = r * 0.72f;
+
+                // Sombra
+                canvas.drawLine(cx + r, cy + offY, cx - r, cy + offY, sombra);
+                canvas.drawLine(cx - r + head, cy - head + offY, cx - r, cy + offY, sombra);
+                canvas.drawLine(cx - r, cy + offY, cx - r + head, cy + head + offY, sombra);
+
+                // Flecha
+                canvas.drawLine(cx + r, cy, cx - r, cy, trazo);
+                canvas.drawLine(cx - r + head, cy - head, cx - r, cy, trazo);
+                canvas.drawLine(cx - r, cy, cx - r + head, cy + head, trazo);
+            }
+        };
+        btn.setBackground(pestana(c, false));
+        btn.setClickable(true);
+        btn.setFocusable(false);
+        btn.setContentDescription("Volver");
+        btn.setOnClickListener(v -> {
+            if (alPulsar != null) alPulsar.run();
+        });
+        return btn;
+    }
+
     static void sinHaloFoco(View v) {
         if (v == null) return;
         if (Build.VERSION.SDK_INT >= 26) {

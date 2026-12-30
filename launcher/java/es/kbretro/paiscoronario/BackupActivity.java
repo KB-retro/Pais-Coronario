@@ -34,6 +34,7 @@ public final class BackupActivity extends Activity {
     private static final int EXPORTAR = 2001;
     private static final int IMPORTAR = 2002;
     private TextView info;
+    private View btnVolver;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -58,9 +59,18 @@ public final class BackupActivity extends Activity {
         int p = Estilo.dp(this, 20);
         panel.setPadding(p, p, p, p);
 
+        FrameLayout cabecera = new FrameLayout(this);
         TextView titulo = Estilo.texto(this, Idioma.t(this, "Backup de partidas"), 22, Estilo.TEXTO, true);
         titulo.setShadowLayer(8, 0, 0, Estilo.CARMESI);
-        panel.addView(titulo);
+        titulo.setGravity(Gravity.CENTER);
+        int padSide = Estilo.dp(this, 46);
+        titulo.setPadding(padSide, 0, padSide, 0);
+        cabecera.addView(titulo, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        btnVolver = Estilo.botonVolver(this, this::finish);
+        btnVolver.setVisibility(Estilo.mostrarVolverTactil(this) ? View.VISIBLE : View.GONE);
+        cabecera.addView(btnVolver, new FrameLayout.LayoutParams(
+                Estilo.dp(this, 42), Estilo.dp(this, 34), Gravity.START | Gravity.CENTER_VERTICAL));
+        panel.addView(cabecera, new LinearLayout.LayoutParams(-1, -2));
 
         info = Estilo.texto(this, "", 14, Estilo.TENUE, false);
         info.setGravity(Gravity.CENTER);
@@ -270,6 +280,9 @@ public final class BackupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (btnVolver != null) {
+            btnVolver.setVisibility(Estilo.mostrarVolverTactil(this) ? View.VISIBLE : View.GONE);
+        }
         MusicaLanzador.asegurar(this);
     }
 

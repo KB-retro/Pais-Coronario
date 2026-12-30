@@ -6,8 +6,10 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -26,6 +28,8 @@ import java.util.Set;
 /** Catálogo oficial de los 15 logros de Steam de Crow Country (AppID 1996010)
  *  con persistencia compartida entre el proceso :juego y el lanzador (estilo Ferrari-Chic). */
 final class Logros {
+    static final int ID_BTN_VOLVER = 0x504300B1;
+
     static final class Logro {
         final String id;
         final String titulo;
@@ -176,6 +180,10 @@ final class Logros {
     }
 
     static LinearLayout construirPanel(Context c, boolean compacto) {
+        return construirPanel(c, compacto, null);
+    }
+
+    static LinearLayout construirPanel(Context c, boolean compacto, Runnable alVolver) {
         LinearLayout panel = new LinearLayout(c);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(Estilo.panel(c));
@@ -184,11 +192,22 @@ final class Logros {
         panel.setPadding(ph, pv, ph, pv);
 
         Set<String> ok = desbloqueados(c);
+        FrameLayout cabecera = new FrameLayout(c);
         TextView titulo = Estilo.texto(c,
                 "🏆 " + Idioma.t(c, "Logros") + "  ·  " + ok.size() + " / " + TODOS.length,
                 compacto ? 16 : 17, Estilo.AMBAR, true);
         titulo.setGravity(Gravity.CENTER);
-        panel.addView(titulo);
+        int padSide = Estilo.dp(c, 48);
+        titulo.setPadding(padSide, 0, padSide, 0);
+        cabecera.addView(titulo, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        if (alVolver != null) {
+            View btnVolver = Estilo.botonVolver(c, alVolver);
+            btnVolver.setId(ID_BTN_VOLVER);
+            btnVolver.setVisibility(Estilo.mostrarVolverTactil(c) ? View.VISIBLE : View.GONE);
+            cabecera.addView(btnVolver, new FrameLayout.LayoutParams(
+                    Estilo.dp(c, 42), Estilo.dp(c, 34), Gravity.START | Gravity.CENTER_VERTICAL));
+        }
+        panel.addView(cabecera, new LinearLayout.LayoutParams(-1, -2));
 
         Estilo.SmoothScrollView scroll = new Estilo.SmoothScrollView(c);
         scroll.setFocusable(false);
@@ -248,8 +267,12 @@ final class Logros {
     }
 
     static Dialog mostrarDialogo(Context c, Runnable alCerrar) {
-        LinearLayout panel = construirPanel(c, true);
+        final Dialog[] ref = new Dialog[1];
+        LinearLayout panel = construirPanel(c, true, () -> {
+            if (ref[0] != null) ref[0].dismiss();
+        });
         Dialog dlg = new Dialog(c);
+        ref[0] = dlg;
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(panel);
         dlg.setOnDismissListener(d -> {
