@@ -23,6 +23,7 @@ namespace PaisCoronario.AndroidPort
             ApplyInvariantCulture();
             Input.simulateMouseWithTouches = false;
             RefreshCachedPrefs();
+            ApplyLauncherLanguage(false);
             ApplyFrameRate();
 
             if (_instance == null)
@@ -57,6 +58,7 @@ namespace PaisCoronario.AndroidPort
         {
             ApplyInvariantCulture();
             RefreshCachedPrefs();
+            ApplyLauncherLanguage(false);
             ApplyFrameRate();
             Input.simulateMouseWithTouches = false;
             _mainCam = null;
@@ -85,6 +87,7 @@ namespace PaisCoronario.AndroidPort
             if (_nextShaderCheck > 0f && Time.realtimeSinceStartup >= _nextShaderCheck)
             {
                 _nextShaderCheck = 0f;
+                ApplyLauncherLanguage(false);
                 AttachPostFXToCameras();
                 ApplyNativeFilterSettings();
                 ApplyResponsiveAspect();
@@ -407,10 +410,94 @@ namespace PaisCoronario.AndroidPort
 #endif
         }
 
+        private static readonly string[] I2LanguageNames =
+        {
+            "English",
+            "French",
+            "German",
+            "Spanish",
+            "Portuguese (Brazil)",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Chinese (Simplified)",
+            "Chinese (Traditional)"
+        };
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private static bool _i2LocChecked;
+        private static PropertyInfo _i2CurrentLangProp;
+        private static MethodInfo _i2LocalizeAllMethod;
+        private static object _fsmLangInt;
+        private static int _lastAppliedLangIdx = -1;
+#endif
+
+        public static void ApplyLauncherLanguage(bool forceLocalizeAll)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                int langIdx = ReadLauncherInt("PC_LanguageResolved", -1);
+                if (langIdx < 0 || langIdx >= I2LanguageNames.Length) return;
+                string targetLang = I2LanguageNames[langIdx];
+
+                if (PlayerPrefs.GetString("I2 Language", "") != targetLang)
+                {
+                    PlayerPrefs.SetString("I2 Language", targetLang);
+                    PlayerPrefs.Save();
+                }
+
+                if (!_i2LocChecked)
+                {
+                    _i2LocChecked = true;
+                    Type lmType = FindRuntimeType("I2.Loc.LocalizationManager");
+                    if (lmType != null)
+                    {
+                        _i2CurrentLangProp = lmType.GetProperty("CurrentLanguage", BindingFlags.Public | BindingFlags.Static);
+                        _i2LocalizeAllMethod = lmType.GetMethod("LocalizeAll", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(bool) }, null);
+                    }
+                }
+
+                if (_i2CurrentLangProp != null)
+                {
+                    string cur = _i2CurrentLangProp.GetValue(null, null) as string;
+                    if (!string.Equals(cur, targetLang, StringComparison.Ordinal) || forceLocalizeAll || _lastAppliedLangIdx != langIdx)
+                    {
+                        _i2CurrentLangProp.SetValue(null, targetLang, null);
+                        if (_i2LocalizeAllMethod != null)
+                        {
+                            _i2LocalizeAllMethod.Invoke(null, new object[] { true });
+                        }
+                        _lastAppliedLangIdx = langIdx;
+                    }
+                }
+
+                // Mantener sincronizada la variable global SETTINGSLanguageInt de PlayMaker (menú Opciones del juego)
+                if (_pmGlobalVarsProp != null && _pmFindFsmIntMethod != null)
+                {
+                    object globals = _pmGlobalVarsProp.GetValue(null, null);
+                    if (globals != null)
+                    {
+                        if (_fsmLangInt == null)
+                        {
+                            _fsmLangInt = _pmFindFsmIntMethod.Invoke(globals, new object[] { "SETTINGSLanguageInt" });
+                            if (_fsmLangInt != null && _fsmIntValProp == null)
+                            {
+                                _fsmIntValProp = _fsmLangInt.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
+                            }
+                        }
+                        SetCachedFsmIntIfNeeded(_fsmLangInt, langIdx);
+                    }
+                }
+            }
+            catch (Exception) { }
+#endif
+        }
+
         public void ReloadLauncherPrefs(string _)
         {
             InvalidateLauncherPropsCache();
             RefreshCachedPrefs();
+            ApplyLauncherLanguage(true);
             ApplyFrameRate();
             AttachPostFXToCameras();
             ApplyNativeFilterSettings();

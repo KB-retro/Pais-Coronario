@@ -29,6 +29,7 @@ public final class OpcionesActivity extends Activity {
     private Estilo.SmoothScrollView desplazar;
     private TextView aviso;
     private TextView notaBso;
+    private TextView ayuda;
     private ImageView fondo;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable ocultarAviso = () -> {
@@ -99,7 +100,7 @@ public final class OpcionesActivity extends Activity {
         lpa.bottomMargin = Estilo.dp(this, 6);
         panel.addView(aviso, lpa);
 
-        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TEXTO, false);
+        ayuda = Estilo.texto(this, Idioma.t(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver"), 12, Estilo.TEXTO, false);
         ayuda.setGravity(Gravity.CENTER);
         ayuda.setBackground(Estilo.barra(this));
         ayuda.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 7), Estilo.dp(this, 18), Estilo.dp(this, 7));
@@ -152,12 +153,15 @@ public final class OpcionesActivity extends Activity {
             desplazar.cancelarAnim();
             desplazar.scrollTo(0, 0);
         }
+        if (ayuda != null) {
+            ayuda.setText(Idioma.t(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver"));
+        }
 
         boolean esCuad = Estilo.esPantallaCuadrada(this);
         pestanas.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], esCuad ? 12.5f : 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            TextView t = Estilo.texto(this, Idioma.t(this, SECCIONES[i]), esCuad ? 12.5f : 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
             t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
             t.setPadding(Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8), Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8));
             t.setBackground(Estilo.pestana(this, i == seccion));
@@ -172,21 +176,23 @@ public final class OpcionesActivity extends Activity {
         final Context c = this;
         switch (seccion) {
             case 0:
-                fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
+                fila(Idioma.t(c, "Idioma"), Idioma.opciones(c), new PrefValor(c, PrefValor.LANGUAGE));
+                fila(Idioma.t(c, "Música del lanzador"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.MUSICA));
                 notaBso = nota(MusicaLanzador.estado(c));
-                fila("Contador de FPS", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.FPS_COUNTER));
+                fila(Idioma.t(c, "Contador de FPS"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.FPS_COUNTER));
                 int nLogros = Logros.desbloqueados(c).size();
-                Button btnLogros = Estilo.boton(this, "🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false);
+                Button btnLogros = Estilo.boton(this, "🏆  " + Idioma.t(c, "Logros") + " (" + nLogros + " / " + Logros.TODOS.length + ")", false);
                 Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
                 lpl.topMargin = Estilo.dp(this, 6);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
-                Button btnImportar = Estilo.boton(this, "📁  Importar datos de PC (.zip / carpeta)", false);
+                Button btnImportar = Estilo.boton(this, Idioma.t(c, "📁  Importar datos de PC (.zip / carpeta)"), false);
                 Estilo.foco(btnImportar, 8, () -> desplazar.centrarSuave(btnImportar));
                 btnImportar.setOnClickListener(v -> {
                     startActivity(new android.content.Intent(this, LanzadorActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                             .putExtra("importar_datos", true));
                     finish();
                 });
@@ -198,36 +204,36 @@ public final class OpcionesActivity extends Activity {
 
             case 1:
                 normalizarConflictoFiltros();
-                fila("Filtro original del juego", new String[] { "No (HD nativo)", "Sí (Retro 416p)" }, new PrefValor(c, PrefValor.NATIVE_FILTER));
-                fila("↳ Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
-                fila("↳ Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
-                nota("⚠ El filtro original y sus 2 subfiltros solo actúan en modo Retro y son incompatibles con nuestro filtro visual y FSR/FXAA/CAS.");
-                fila("Filtro visual",
-                        new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo" },
+                fila(Idioma.t(c, "Filtro original del juego"), Idioma.ta(c, "No (HD nativo)", "Sí (Retro 416p)"), new PrefValor(c, PrefValor.NATIVE_FILTER));
+                fila(Idioma.t(c, "↳ Filtro CRT (base)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CRT));
+                fila(Idioma.t(c, "↳ Dithering PSX (base)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.DITHER));
+                nota(Idioma.t(c, "⚠ El filtro original y sus 2 subfiltros solo actúan en modo Retro y son incompatibles con nuestro filtro visual y FSR/FXAA/CAS."));
+                fila(Idioma.t(c, "Filtro visual"),
+                        Idioma.ta(c, "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo"),
                         new PrefValor(c, PrefValor.VISUAL_FILTER));
-                fila("Antialiasing / Reescalado",
-                        new String[] { "Desactivado", "FXAA", "AMD CAS (Nitidez)", "AMD FSR 1.0", "FXAA + AMD FSR 1.0" },
+                fila(Idioma.t(c, "Antialiasing / Reescalado"),
+                        Idioma.ta(c, "Desactivado", "FXAA", "AMD CAS (Nitidez)", "AMD FSR 1.0", "FXAA + AMD FSR 1.0"),
                         new PrefValor(c, PrefValor.UPSCALER));
-                fila("Nitidez FSR / CAS",
-                        new String[] { "Suave", "Media", "Alta", "Máxima" },
+                fila(Idioma.t(c, "Nitidez FSR / CAS"),
+                        Idioma.ta(c, "Suave", "Media", "Alta", "Máxima"),
                         new PrefValor(c, PrefValor.SHARPNESS));
-                fila("Escala de resolución",
-                        new String[] { "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)" },
+                fila(Idioma.t(c, "Escala de resolución"),
+                        Idioma.ta(c, "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)"),
                         new PrefValor(c, PrefValor.RES_SCALE));
-                fila("Relación de aspecto",
-                        new String[] { "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3" },
+                fila(Idioma.t(c, "Relación de aspecto"),
+                        Idioma.ta(c, "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3"),
                         new PrefValor(c, PrefValor.ASPECT));
-                fila("Frecuencia objetivo",
+                fila(Idioma.t(c, "Frecuencia objetivo"),
                         new String[] { "30 FPS", "60 FPS", "120 FPS" },
                         new PrefValor(c, PrefValor.FPS));
                 restablecer();
                 break;
 
             case 2:
-                fila("Controles táctiles",
-                        new String[] { "Automático (mando/táctil)", "Siempre visibles", "Desactivados" },
+                fila(Idioma.t(c, "Controles táctiles"),
+                        Idioma.ta(c, "Automático (mando/táctil)", "Siempre visibles", "Desactivados"),
                         new PrefValor(c, PrefValor.TOUCH));
-                Button btnEditarTactil = Estilo.boton(this, "✋  Editar posición de controles táctiles", false);
+                Button btnEditarTactil = Estilo.boton(this, Idioma.t(c, "✋  Editar posición de controles táctiles"), false);
                 Estilo.foco(btnEditarTactil, 8, () -> desplazar.centrarSuave(btnEditarTactil));
                 btnEditarTactil.setOnClickListener(v -> startActivity(
                         new android.content.Intent(this, EditarTactilActivity.class)
@@ -236,17 +242,17 @@ public final class OpcionesActivity extends Activity {
                 lpe.topMargin = Estilo.dp(this, 2);
                 lpe.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnEditarTactil, lpe);
-                fila("Disposición de botones",
-                        new String[] { "Auto (dispositivo)", "Xbox (A/B/X/Y)", "Nintendo (A/B/X/Y)", "PlayStation (×/○/□/△)" },
+                fila(Idioma.t(c, "Disposición de botones"),
+                        Idioma.ta(c, "Auto (dispositivo)", "Xbox (A/B/X/Y)", "Nintendo (A/B/X/Y)", "PlayStation (×/○/□/△)"),
                         new PrefValor(c, PrefValor.PAD_LAYOUT));
-                fila("Vibración",
-                        new String[] { "No", "Sí (mandos y consola)" },
+                fila(Idioma.t(c, "Vibración"),
+                        Idioma.ta(c, "No", "Sí (mandos y consola)"),
                         new PrefValor(c, PrefValor.VIBRATE));
-                Button btnVib = Estilo.boton(this, "📳  Probar vibración", false);
+                Button btnVib = Estilo.boton(this, Idioma.t(c, "📳  Probar vibración"), false);
                 Estilo.foco(btnVib, 8, () -> desplazar.centrarSuave(btnVib));
                 btnVib.setOnClickListener(v -> {
                     JuegoActivity.probarVibracion(c);
-                    mostrarAviso("Pulso enviado · " + JuegoActivity.diagnosticarVibracion(c));
+                    mostrarAviso(JuegoActivity.diagnosticarVibracion(c));
                 });
                 LinearLayout.LayoutParams lpv = new LinearLayout.LayoutParams(-2, -2);
                 lpv.gravity = Gravity.CENTER_HORIZONTAL;
@@ -254,19 +260,19 @@ public final class OpcionesActivity extends Activity {
                 lpv.bottomMargin = Estilo.dp(this, 4);
                 filas.addView(btnVib, lpv);
                 String detLayout = JuegoActivity.nombreControlMode(JuegoActivity.detectarControlModeDispositivo());
-                nota("Mando físico: " + (Estilo.hayMando() ? "Detectado · " + detLayout : "No detectado (táctil automático) · " + detLayout));
+                nota(Idioma.t(c, "Mando físico:") + " " + Idioma.t(c, Estilo.hayMando() ? "Detectado" : "No detectado (táctil automático)") + " · " + detLayout);
                 nota(JuegoActivity.diagnosticarVibracion(c));
                 restablecer();
                 break;
 
             case 3:
-                fila("Salud infinita (Modo Dios)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_GOD));
-                fila("Munición infinita", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_AMMO));
-                fila("Reloj congelado (Rango S)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_TIMER));
-                fila("Linterna potente (Sin oscuridad)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_BRIGHT));
-                fila("Desbloquear extras (Steam)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CHEAT_UNLOCK));
-                fila("Velocidad del juego",
-                        new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" },
+                fila(Idioma.t(c, "Salud infinita (Modo Dios)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_GOD));
+                fila(Idioma.t(c, "Munición infinita"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_AMMO));
+                fila(Idioma.t(c, "Reloj congelado (Rango S)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_TIMER));
+                fila(Idioma.t(c, "Linterna potente (Sin oscuridad)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_BRIGHT));
+                fila(Idioma.t(c, "Desbloquear extras (Steam)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_UNLOCK));
+                fila(Idioma.t(c, "Velocidad del juego"),
+                        Idioma.ta(c, "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)"),
                         new PrefValor(c, PrefValor.CHEAT_SPEED));
                 restablecer();
                 break;
@@ -282,7 +288,7 @@ public final class OpcionesActivity extends Activity {
                 box.addView(titulo);
 
                 TextView orig = Estilo.texto(this,
-                        "Juego original desarrollado por SFB Games (Adam Vian & Tom Vian)\nMúsica original de Ockeroid",
+                        Idioma.t(c, "Juego original desarrollado por SFB Games (Adam Vian & Tom Vian)\nMúsica original de Ockeroid"),
                         12.5f, Estilo.TEXTO, false);
                 orig.setGravity(Gravity.CENTER);
                 LinearLayout.LayoutParams lpo = new LinearLayout.LayoutParams(-1, -2);
@@ -308,9 +314,7 @@ public final class OpcionesActivity extends Activity {
                 box.addView(autor);
 
                 TextView legal = Estilo.texto(this,
-                        "Proyecto fan, no oficial.\n"
-                                + "Todos los créditos y derechos pertenecen a sus respectivos autores.\n"
-                                + "Esta versión no incluye material con copyright; requiere tu copia legal de PC.",
+                        Idioma.t(c, "Proyecto fan, no oficial.\nTodos los créditos y derechos pertenecen a sus respectivos autores.\nEsta versión no incluye material con copyright; requiere tu copia legal de PC."),
                         11.5f, Estilo.TENUE, false);
                 legal.setGravity(Gravity.CENTER);
                 LinearLayout.LayoutParams lpleg = new LinearLayout.LayoutParams(-1, -2);
@@ -359,6 +363,7 @@ public final class OpcionesActivity extends Activity {
         static final int PAD_LAYOUT = 17;
         static final int VIBRATE = 18;
         static final int FPS_COUNTER = 19;
+        static final int LANGUAGE = 20;
         private final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -371,6 +376,7 @@ public final class OpcionesActivity extends Activity {
 
         @Override public int leer() {
             switch (tipo) {
+                case LANGUAGE: return Ajustes.language(c);
                 case FPS_COUNTER: return Ajustes.fpsCounter(c) ? 1 : 0;
                 case MUSICA: return Ajustes.musicaLanzador(c) ? 1 : 0;
                 case ASPECT: return Math.max(0, Math.min(2, Ajustes.aspectMode(c)));
@@ -401,6 +407,10 @@ public final class OpcionesActivity extends Activity {
 
         @Override public void poner(int v) {
             switch (tipo) {
+                case LANGUAGE:
+                    Ajustes.setLanguage(c, v);
+                    uiHandler.post(OpcionesActivity.this::mostrar);
+                    break;
                 case FPS_COUNTER:
                     Ajustes.setFpsCounter(c, v == 1);
                     break;
@@ -423,7 +433,7 @@ public final class OpcionesActivity extends Activity {
                         Ajustes.setUpscaler(c, 0);
                         Ajustes.setVisualFilter(c, 0);
                         repintarFilas();
-                        mostrarAviso("⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original del juego.");
+                        mostrarAviso(Idioma.t(c, "⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original del juego."));
                     }
                     break;
                 }
@@ -437,13 +447,13 @@ public final class OpcionesActivity extends Activity {
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
                     if (!Ajustes.nativeFilter(c)) {
-                        mostrarAviso("ℹ Este subfiltro solo actúa con «Filtro original del juego» activado.");
+                        mostrarAviso(Idioma.t(c, "ℹ Este subfiltro solo actúa con «Filtro original del juego» activado."));
                     }
                     break;
                 case DITHER:
                     Ajustes.setPsxDither(c, v == 1);
                     if (!Ajustes.nativeFilter(c)) {
-                        mostrarAviso("ℹ Este subfiltro solo actúa con «Filtro original del juego» activado.");
+                        mostrarAviso(Idioma.t(c, "ℹ Este subfiltro solo actúa con «Filtro original del juego» activado."));
                     }
                     break;
                 case TOUCH:
@@ -454,7 +464,7 @@ public final class OpcionesActivity extends Activity {
                     if (v > 0 && Ajustes.nativeFilter(c)) {
                         Ajustes.setNativeFilter(c, false);
                         repintarFilas();
-                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez.");
+                        mostrarAviso(Idioma.t(c, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez."));
                     }
                     break;
                 case RES_SCALE:
@@ -465,7 +475,7 @@ public final class OpcionesActivity extends Activity {
                     if (Ajustes.upscaler(c) > 0 && Ajustes.nativeFilter(c)) {
                         Ajustes.setNativeFilter(c, false);
                         repintarFilas();
-                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez.");
+                        mostrarAviso(Idioma.t(c, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con las mejoras de nitidez."));
                     }
                     break;
                 case VISUAL_FILTER:
@@ -473,7 +483,7 @@ public final class OpcionesActivity extends Activity {
                     if (v > 0 && Ajustes.nativeFilter(c)) {
                         Ajustes.setNativeFilter(c, false);
                         repintarFilas();
-                        mostrarAviso("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con los filtros visuales.");
+                        mostrarAviso(Idioma.t(c, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden tener activos a la vez con los filtros visuales."));
                     }
                     break;
                 case CHEAT_GOD:
@@ -543,13 +553,14 @@ public final class OpcionesActivity extends Activity {
     }
 
     private void restablecer() {
-        Button b = Estilo.boton(this, "Restablecer esta sección", false);
+        Button b = Estilo.boton(this, Idioma.t(this, "Restablecer esta sección"), false);
         Estilo.foco(b, 8, () -> desplazar.centrarSuave(b));
         b.setOnClickListener(v -> {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {
                 case 0:
-                    e.remove(Ajustes.K_MUSICA)
+                    e.remove(Ajustes.K_LANGUAGE)
+                     .remove(Ajustes.K_MUSICA)
                      .remove(Ajustes.K_FPS_COUNTER);
                     break;
                 case 1:
@@ -586,7 +597,7 @@ public final class OpcionesActivity extends Activity {
             Ajustes.sincronizarArchivo(this);
             MusicaLanzador.actualizar(this);
             mostrar();
-            mostrarAviso("✓ Ajustes restablecidos");
+            mostrarAviso(Idioma.t(this, "✓ Ajustes restablecidos"));
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;

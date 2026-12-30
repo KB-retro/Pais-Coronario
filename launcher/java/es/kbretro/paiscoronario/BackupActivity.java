@@ -58,7 +58,7 @@ public final class BackupActivity extends Activity {
         int p = Estilo.dp(this, 20);
         panel.setPadding(p, p, p, p);
 
-        TextView titulo = Estilo.texto(this, "Backup de partidas", 22, Estilo.TEXTO, true);
+        TextView titulo = Estilo.texto(this, Idioma.t(this, "Backup de partidas"), 22, Estilo.TEXTO, true);
         titulo.setShadowLayer(8, 0, 0, Estilo.CARMESI);
         panel.addView(titulo);
 
@@ -67,7 +67,7 @@ public final class BackupActivity extends Activity {
         info.setPadding(0, p / 2, 0, p / 2);
         panel.addView(info);
 
-        Button exportar = Estilo.boton(this, "Hacer copia (.zip)", true);
+        Button exportar = Estilo.boton(this, Idioma.t(this, "Hacer copia (.zip)"), true);
         exportar.setOnClickListener(v -> {
             String nombre = "CrowCountry-partidas-"
                     + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new Date()) + ".zip";
@@ -77,22 +77,22 @@ public final class BackupActivity extends Activity {
                         .setType("application/zip")
                         .putExtra(Intent.EXTRA_TITLE, nombre), EXPORTAR);
             } catch (Exception e) {
-                Toast.makeText(this, "Error abriendo selector: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
 
-        Button importar = Estilo.boton(this, "Restaurar una copia", false);
+        Button importar = Estilo.boton(this, Idioma.t(this, "Restaurar una copia"), false);
         importar.setOnClickListener(v -> {
             try {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("*/*"), IMPORTAR);
             } catch (Exception e) {
-                Toast.makeText(this, "Error abriendo selector: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
 
-        Button volver = Estilo.boton(this, "✕ Volver", false);
+        Button volver = Estilo.boton(this, Idioma.t(this, "✕ Volver"), false);
         volver.setOnClickListener(v -> finish());
 
         for (Button x : new Button[] { exportar, importar, volver }) {
@@ -122,8 +122,8 @@ public final class BackupActivity extends Activity {
             }
         }
         info.setText(n[0] == 0
-                ? "Todavía no hay partidas guardadas."
-                : n[0] + " archivos de partidas (" + Math.max(1, bytes[0] / 1024) + " KB)");
+                ? Idioma.t(this, "Todavía no hay partidas guardadas.")
+                : n[0] + " (" + Math.max(1, bytes[0] / 1024) + " KB)");
     }
 
     private static void contar(File f, int[] n, long[] bytes) {
@@ -147,22 +147,22 @@ public final class BackupActivity extends Activity {
         try {
             if (pedido == EXPORTAR) {
                 exportar(uri);
-                Toast.makeText(this, "Copia guardada", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Idioma.t(this, "Copia guardada"), Toast.LENGTH_LONG).show();
                 resumen();
             } else if (pedido == IMPORTAR) {
                 new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                        .setTitle("Restaurar copia")
-                        .setMessage("Se sustituyen las partidas actuales por las de la copia.")
-                        .setPositiveButton("Restaurar", (d, w) -> {
+                        .setTitle(Idioma.t(this, "Restaurar copia"))
+                        .setMessage(Idioma.t(this, "Se sustituyen las partidas actuales por las de la copia."))
+                        .setPositiveButton(Idioma.t(this, "Restaurar"), (d, w) -> {
                             try {
                                 int n = importar(uri);
-                                Toast.makeText(this, "Copia restaurada (" + n + " archivos)", Toast.LENGTH_LONG).show();
+                                Toast.makeText(this, Idioma.t(this, "Restaurar copia") + " (" + n + ")", Toast.LENGTH_LONG).show();
                             } catch (IOException e) {
-                                Toast.makeText(this, "No se pudo restaurar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
                             }
                             resumen();
                         })
-                        .setNegativeButton("Cancelar", null)
+                        .setNegativeButton(Idioma.t(this, "Cancelar"), null)
                         .show();
             }
         } catch (IOException e) {

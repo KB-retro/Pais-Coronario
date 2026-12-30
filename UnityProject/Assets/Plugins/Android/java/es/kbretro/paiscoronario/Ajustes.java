@@ -45,6 +45,8 @@ final class Ajustes {
     static final String K_DATA_SOURCE   = "PC_DataSource";      // "", "zip", "dir"
     static final String K_OBB_ID        = "PC_ObbManifestId";   // ID de manifiesto OBB compilado
     static final String K_INTRO_VISTA   = "PC_IntroVista";      // true tras ver la intro una vez
+    static final String K_LANGUAGE      = "PC_Language";        // 0=Auto, 1..10=I2 index + 1
+    static final String K_LANGUAGE_RESOLVED = "PC_LanguageResolved"; // 0..9 índice I2 resuelto para Unity
 
     private Ajustes() {}
 
@@ -154,6 +156,8 @@ final class Ajustes {
         sb.append(K_DATA_SOURCE).append('=').append(sanitizarLinea(dataSource(c))).append('\n');
         sb.append(K_OBB_ID).append('=').append(sanitizarLinea(obbId(c))).append('\n');
         sb.append(K_SAF_URI).append('=').append(sanitizarLinea(safUri(c))).append('\n');
+        sb.append(K_LANGUAGE).append('=').append(language(c)).append('\n');
+        sb.append(K_LANGUAGE_RESOLVED).append('=').append(Idioma.resolverIndiceI2(c)).append('\n');
         try (OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
             w.write(sb.toString());
             w.flush();
@@ -255,4 +259,10 @@ final class Ajustes {
 
     static boolean introVista(Context c) { return prefs(c).getBoolean(K_INTRO_VISTA, false); }
     static void setIntroVista(Context c, boolean v) { prefs(c).edit().putBoolean(K_INTRO_VISTA, v).apply(); }
+
+    static int language(Context c) { return Math.max(0, Math.min(10, prefs(c).getInt(K_LANGUAGE, 0))); }
+    static void setLanguage(Context c, int v) {
+        prefs(c).edit().putInt(K_LANGUAGE, Math.max(0, Math.min(10, v))).apply();
+        sincronizarArchivo(c);
+    }
 }

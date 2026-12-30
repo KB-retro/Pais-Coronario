@@ -130,14 +130,14 @@ public final class EditarTactilActivity extends Activity {
         slp.rightMargin = Estilo.dp(this, 6);
         bar.addView(sep, slp);
 
-        Button btnReset = crearBtnBar("Restablecer", this::restablecer);
+        Button btnReset = crearBtnBar(Idioma.t(this, "Restablecer"), this::restablecer);
         bar.addView(btnReset, lpBtn(-2, Estilo.dp(this, 32)));
 
-        Button btnSave = crearBtnBar("Guardar", this::guardarYSalir);
+        Button btnSave = crearBtnBar(Idioma.t(this, "Guardar"), this::guardarYSalir);
         btnSave.setTextColor(Color.rgb(255, 228, 152));
         bar.addView(btnSave, lpBtn(-2, Estilo.dp(this, 32)));
 
-        Button btnCancel = crearBtnBar("Cancelar", () -> {
+        Button btnCancel = crearBtnBar(Idioma.t(this, "Cancelar"), () -> {
             setResult(RESULT_CANCELED);
             finish();
         });
@@ -148,7 +148,7 @@ public final class EditarTactilActivity extends Activity {
         root.addView(bar, blp);
 
         TextView ayuda = new TextView(this);
-        ayuda.setText("Arrastra cada botón a tu gusto  ·  Se guarda para modo " + (esCuadrado ? "4:3" : "16:9 / 20:9"));
+        ayuda.setText(Idioma.t(this, "Arrastra cada botón a tu gusto  ·  Se guarda para modo ") + (esCuadrado ? "4:3" : "16:9 / 20:9"));
         ayuda.setTextColor(Color.argb(215, 232, 220, 196));
         ayuda.setTextSize(11.5f);
         ayuda.setShadowLayer(4, 0, 1, Color.BLACK);
@@ -281,7 +281,7 @@ public final class EditarTactilActivity extends Activity {
         Ajustes.setTouchScale(this, scalePct);
         if (esCuadrado) Ajustes.setTouchLayout43(this, sb.toString());
         else Ajustes.setTouchLayout169(this, sb.toString());
-        Toast.makeText(this, "Posición de controles guardada", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, Idioma.t(this, "Posición de controles guardada"), Toast.LENGTH_SHORT).show();
         setResult(RESULT_OK);
         finish();
     }

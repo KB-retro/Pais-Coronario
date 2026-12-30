@@ -103,6 +103,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     private static final int BIT_DPAD_RIGHT = 1 << 15;
 
     private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos" };
+    private TextView ayudaMenu;
 
     /** Detecta consolas portátiles cuyo motor interno (ERM) suele ser binario on/off (p. ej. RG477M). */
     private static boolean esConsolaVibracionBinaria() {
@@ -999,11 +1000,11 @@ public class JuegoActivity extends UnityPlayerActivity {
         alp.bottomMargin = Estilo.dp(this, 6);
         card.addView(avisoMenu, alp);
 
-        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 11, Estilo.TEXTO, false);
-        ayuda.setGravity(Gravity.CENTER);
-        ayuda.setBackground(Estilo.barra(this));
-        ayuda.setPadding(Estilo.dp(this, 16), Estilo.dp(this, 6), Estilo.dp(this, 16), Estilo.dp(this, 6));
-        card.addView(ayuda, new LinearLayout.LayoutParams(
+        ayudaMenu = Estilo.texto(this, Idioma.t(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver"), 11, Estilo.TEXTO, false);
+        ayudaMenu.setGravity(Gravity.CENTER);
+        ayudaMenu.setBackground(Estilo.barra(this));
+        ayudaMenu.setPadding(Estilo.dp(this, 16), Estilo.dp(this, 6), Estilo.dp(this, 16), Estilo.dp(this, 6));
+        card.addView(ayudaMenu, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         int[] tam = Estilo.tamanoPanel(this, true);
@@ -1026,10 +1027,10 @@ public class JuegoActivity extends UnityPlayerActivity {
     }
 
     private String descripcionRanura(int slot, Properties meta) {
-        String base = (slot == 4) ? "Guardado rápido" : ("Ranura " + slot);
+        String base = (slot == 4) ? Idioma.t(this, "Guardado rápido") : (Idioma.t(this, "Ranura") + " " + slot);
         File sav = new File(Ajustes.carpetaSaves(this), "save" + slot + ".sav");
         if (!sav.isFile() || sav.length() <= 0) {
-            return base + "  —  Vacía";
+            return base + "  —  " + Idioma.t(this, "Vacía");
         }
         String room = meta.getProperty("slot." + slot + ".room", "").trim();
         String date = meta.getProperty("slot." + slot + ".date", "").trim();
@@ -1040,9 +1041,9 @@ public class JuegoActivity extends UnityPlayerActivity {
     }
 
     private void pintarSelectorRanuras(boolean guardar) {
-        notaMenu(guardar
+        notaMenu(Idioma.t(this, guardar
                 ? "Elige una ranura para guardar tu posición y progreso:"
-                : "Elige una ranura para cargar:");
+                : "Elige una ranura para cargar:"));
         Properties meta = leerMetaGuardados();
         int[] orden = { 4, 1, 2, 3 };
         for (int s : orden) {
@@ -1053,7 +1054,7 @@ public class JuegoActivity extends UnityPlayerActivity {
             String label = icono + descripcionRanura(slot, meta);
             botonAccion(label, slot == 4, () -> {
                 if (!guardar && !existe) {
-                    mostrarAvisoMenu("Esta ranura está vacía.");
+                    mostrarAvisoMenu(Idioma.t(this, "Esta ranura está vacía."));
                     return;
                 }
                 cerrarMenu();
@@ -1063,7 +1064,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                 } catch (Throwable ignored) {}
             });
         }
-        botonAccion("↩  Volver", false, () -> {
+        botonAccion(Idioma.t(this, "↩  Volver"), false, () -> {
             vistaJuego = 0;
             filaIndice = 0;
             pintarSeccionMenu();
@@ -1078,6 +1079,9 @@ public class JuegoActivity extends UnityPlayerActivity {
             scrollMenu.cancelarAnim();
             scrollMenu.scrollTo(0, 0);
         }
+        if (ayudaMenu != null) {
+            ayudaMenu.setText(Idioma.t(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver"));
+        }
 
         boolean es43 = Estilo.esPantallaCuadrada(this);
         float tabSp = es43 ? 12.2f : 13.0f;
@@ -1085,7 +1089,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         pestanasMenu.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, SECCIONES[i], tabSp, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
+            TextView t = Estilo.texto(this, Idioma.t(this, SECCIONES[i]), tabSp, i == seccionMenu ? Estilo.TEXTO : Estilo.TENUE, true);
             t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
             t.setPadding(tabPadH, Estilo.dp(this, 7), tabPadH, Estilo.dp(this, 7));
             t.setBackground(Estilo.pestana(this, i == seccionMenu));
@@ -1103,25 +1107,35 @@ public class JuegoActivity extends UnityPlayerActivity {
                 } else if (vistaJuego == 2) {
                     pintarSelectorRanuras(false);
                 } else {
-                    botonAccion("▶  Reanudar partida", true, this::cerrarMenu);
-                    botonAccion("💾  Guardar partida", false, () -> {
+                    botonAccion(Idioma.t(this, "▶  Reanudar partida"), true, this::cerrarMenu);
+                    botonAccion(Idioma.t(this, "💾  Guardar partida"), false, () -> {
                         vistaJuego = 1;
                         filaIndice = 0;
                         pintarSeccionMenu();
                     });
-                    botonAccion("📂  Cargar partida", false, () -> {
+                    botonAccion(Idioma.t(this, "📂  Cargar partida"), false, () -> {
                         vistaJuego = 2;
                         filaIndice = 0;
                         pintarSeccionMenu();
                     });
-                    filaOpcion("Contador de FPS",
-                            new String[] { "No", "Sí" },
+                    filaOpcion(Idioma.t(this, "Idioma"),
+                            Idioma.opcionesCortas(this),
+                            new Valor() {
+                                public int leer() { return Ajustes.language(JuegoActivity.this); }
+                                public void poner(int v) {
+                                    Ajustes.setLanguage(JuegoActivity.this, v);
+                                    notificarUnity();
+                                    pintarSeccionMenu();
+                                }
+                            });
+                    filaOpcion(Idioma.t(this, "Contador de FPS"),
+                            Idioma.ta(this, "No", "Sí"),
                             new Valor() {
                                 public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
                                 public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
                             });
                     int nLogros = Logros.desbloqueados(this).size();
-                    botonAccion("🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false,
+                    botonAccion("🏆  " + Idioma.t(this, "Logros") + " (" + nLogros + " / " + Logros.TODOS.length + ")", false,
                             () -> {
                                 if (overlayMenu != null) overlayMenu.setVisibility(View.INVISIBLE);
                                 Logros.mostrarDialogo(this, () -> {
@@ -1129,7 +1143,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                                     Estilo.pantallaCompleta(this);
                                 });
                             });
-                    botonAccion("⌂  Volver al Launcher", false, () -> {
+                    botonAccion(Idioma.t(this, "⌂  Volver al Launcher"), false, () -> {
                         if (mUnityPlayer != null) {
                             try { mUnityPlayer.pause(); } catch (Throwable ignored) {}
                         }
@@ -1138,7 +1152,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                         startActivity(i);
                         finish();
                     });
-                    botonAccion("✕  Salir del juego", false, () -> {
+                    botonAccion(Idioma.t(this, "✕  Salir del juego"), false, () -> {
                         finishAffinity();
                         System.exit(0);
                     });
@@ -1149,8 +1163,8 @@ public class JuegoActivity extends UnityPlayerActivity {
                 if ((Ajustes.upscaler(this) > 0 || Ajustes.visualFilter(this) > 0) && Ajustes.nativeFilter(this)) {
                     Ajustes.setNativeFilter(this, false);
                 }
-                filaOpcion("Filtro original del juego",
-                        new String[] { "No (HD)", "Sí (Retro)" },
+                filaOpcion(Idioma.t(this, "Filtro original del juego"),
+                        Idioma.ta(this, "No (HD)", "Sí (Retro)"),
                         new Valor() {
                             public int leer() { return Ajustes.nativeFilter(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) {
@@ -1160,38 +1174,38 @@ public class JuegoActivity extends UnityPlayerActivity {
                                     Ajustes.setUpscaler(JuegoActivity.this, 0);
                                     Ajustes.setVisualFilter(JuegoActivity.this, 0);
                                     repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original."));
                                 }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("↳ Filtro CRT (base)",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "↳ Filtro CRT (base)"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.crtFilter(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) {
                                 Ajustes.setCrtFilter(JuegoActivity.this, v == 1);
                                 if (!Ajustes.nativeFilter(JuegoActivity.this)) {
-                                    mostrarAvisoMenu("ℹ Solo actúa con «Filtro original del juego» activado.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "ℹ Solo actúa con «Filtro original del juego» activado."));
                                 }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("↳ Dithering PSX (base)",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "↳ Dithering PSX (base)"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.psxDither(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) {
                                 Ajustes.setPsxDither(JuegoActivity.this, v == 1);
                                 if (!Ajustes.nativeFilter(JuegoActivity.this)) {
-                                    mostrarAvisoMenu("ℹ Solo actúa con «Filtro original del juego» activado.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "ℹ Solo actúa con «Filtro original del juego» activado."));
                                 }
                                 notificarUnity();
                             }
                         });
-                notaMenu("⚠ Los 2 subfiltros dependen del filtro original; incompatible con filtro visual y FSR/FXAA/CAS.");
-                filaOpcion("Filtro visual",
-                        new String[] { "Original", "PSX Retro", "CRT Trinitron", "VHS 1990", "Cine Survival", "Noir", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo" },
+                notaMenu(Idioma.t(this, "⚠ Los 2 subfiltros dependen del filtro original; incompatible con filtro visual y FSR/FXAA/CAS."));
+                filaOpcion(Idioma.t(this, "Filtro visual"),
+                        Idioma.ta(this, "Original", "PSX Retro", "CRT Trinitron", "VHS 1990", "Cine Survival", "Noir", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(8, Ajustes.visualFilter(JuegoActivity.this))); }
                             public void poner(int v) {
@@ -1199,13 +1213,13 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 if (v > 0 && Ajustes.nativeFilter(JuegoActivity.this)) {
                                     Ajustes.setNativeFilter(JuegoActivity.this, false);
                                     repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con filtros visuales.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con filtros visuales."));
                                 }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("Antialiasing / FSR",
-                        new String[] { "Off", "FXAA", "AMD CAS", "AMD FSR 1.0", "FXAA + FSR 1.0" },
+                filaOpcion(Idioma.t(this, "Antialiasing / FSR"),
+                        Idioma.ta(this, "Off", "FXAA", "AMD CAS", "AMD FSR 1.0", "FXAA + FSR 1.0"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(4, Ajustes.upscaler(JuegoActivity.this))); }
                             public void poner(int v) {
@@ -1213,13 +1227,13 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 if (v > 0 && Ajustes.nativeFilter(JuegoActivity.this)) {
                                     Ajustes.setNativeFilter(JuegoActivity.this, false);
                                     repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con mejoras de nitidez.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con mejoras de nitidez."));
                                 }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("Nitidez FSR / CAS",
-                        new String[] { "Suave", "Media", "Alta", "Máxima" },
+                filaOpcion(Idioma.t(this, "Nitidez FSR / CAS"),
+                        Idioma.ta(this, "Suave", "Media", "Alta", "Máxima"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(3, Ajustes.sharpness(JuegoActivity.this))); }
                             public void poner(int v) {
@@ -1227,24 +1241,24 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 if (Ajustes.upscaler(JuegoActivity.this) > 0 && Ajustes.nativeFilter(JuegoActivity.this)) {
                                     Ajustes.setNativeFilter(JuegoActivity.this, false);
                                     repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con mejoras de nitidez.");
+                                    mostrarAvisoMenu(Idioma.t(JuegoActivity.this, "⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con mejoras de nitidez."));
                                 }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("Escala de resolución",
+                filaOpcion(Idioma.t(this, "Escala de resolución"),
                         new String[] { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x" },
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(4, Ajustes.resScale(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setResScale(JuegoActivity.this, v); notificarUnity(); }
                         });
-                filaOpcion("Relación de aspecto",
-                        new String[] { "Auto", "16:9", "4:3" },
+                filaOpcion(Idioma.t(this, "Relación de aspecto"),
+                        Idioma.ta(this, "Auto", "16:9", "4:3"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(2, Ajustes.aspectMode(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setAspectMode(JuegoActivity.this, v); notificarUnity(); }
                         });
-                filaOpcion("Frecuencia objetivo",
+                filaOpcion(Idioma.t(this, "Frecuencia objetivo"),
                         new String[] { "30 FPS", "60 FPS", "120 FPS" },
                         new Valor() {
                             public int leer() {
@@ -1260,22 +1274,22 @@ public class JuegoActivity extends UnityPlayerActivity {
                 break;
 
             case 2: // Controles
-                filaOpcion("Controles táctiles",
-                        new String[] { "Auto", "Siempre", "Desactivados" },
+                filaOpcion(Idioma.t(this, "Controles táctiles"),
+                        Idioma.ta(this, "Auto", "Siempre", "Desactivados"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(2, Ajustes.touchMode(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setTouchMode(JuegoActivity.this, v); notificarUnity(); }
                         });
-                botonAccion("✋  Editar posición de controles táctiles", false,
+                botonAccion(Idioma.t(this, "✋  Editar posición de controles táctiles"), false,
                         () -> startActivityForResult(new Intent(this, EditarTactilActivity.class), REQ_EDIT_TOUCH));
-                filaOpcion("Disposición de botones",
-                        new String[] { "Auto", "Xbox", "Nintendo", "PlayStation" },
+                filaOpcion(Idioma.t(this, "Disposición de botones"),
+                        Idioma.ta(this, "Auto", "Xbox", "Nintendo", "PlayStation"),
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(3, Ajustes.padLayout(JuegoActivity.this))); }
                             public void poner(int v) { Ajustes.setPadLayout(JuegoActivity.this, v); notificarUnity(); }
                         });
-                filaOpcion("Vibración",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Vibración"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.vibracion(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) {
@@ -1287,45 +1301,45 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 notificarUnity();
                             }
                         });
-                botonAccion("📳  Probar vibración", false, () -> {
+                botonAccion(Idioma.t(this, "📳  Probar vibración"), false, () -> {
                     probarVibracion(this);
-                    mostrarAvisoMenu("Pulso enviado · " + diagnosticarVibracion(this));
+                    mostrarAvisoMenu(diagnosticarVibracion(this));
                 });
                 notaMenu(diagnosticarVibracion(this));
                 break;
 
             default: // Trucos
-                filaOpcion("Salud infinita (Modo Dios)",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Salud infinita (Modo Dios)"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.cheatGod(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) { Ajustes.setCheatGod(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
-                filaOpcion("Munición infinita",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Munición infinita"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.cheatAmmo(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) { Ajustes.setCheatAmmo(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
-                filaOpcion("Reloj congelado (Rango S)",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Reloj congelado (Rango S)"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.cheatTimer(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) { Ajustes.setCheatTimer(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
-                filaOpcion("Linterna potente",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Linterna potente"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.cheatBright(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) { Ajustes.setCheatBright(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
-                filaOpcion("Desbloquear extras (Steam)",
-                        new String[] { "No", "Sí" },
+                filaOpcion(Idioma.t(this, "Desbloquear extras (Steam)"),
+                        Idioma.ta(this, "No", "Sí"),
                         new Valor() {
                             public int leer() { return Ajustes.cheatUnlock(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) { Ajustes.setCheatUnlock(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
-                filaOpcion("Velocidad del juego",
+                filaOpcion(Idioma.t(this, "Velocidad del juego"),
                         new String[] { "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x" },
                         new Valor() {
                             public int leer() { return Math.max(0, Math.min(5, Ajustes.cheatSpeed(JuegoActivity.this))); }

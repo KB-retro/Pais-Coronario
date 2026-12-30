@@ -74,6 +74,7 @@ public final class LanzadorActivity extends Activity {
     private final Estilo.MarcoIconoLanzadorDrawable[] marcos = new Estilo.MarcoIconoLanzadorDrawable[ICONOS.length];
     private FrameLayout raiz, overlaySalir;
     private android.widget.Button btnSalirNo, btnSalirSi;
+    private TextView txtSalirTitulo, txtSalirMsg, txtSalirAyuda;
     private ImageView fondo;
     private FondoVivoView fondoVivo;
     private boolean esCuadrado;
@@ -517,9 +518,11 @@ public final class LanzadorActivity extends Activity {
         if (estado == null) return;
         if (idx == 1) {
             String ult = leerUltimoGuardadoEtiqueta();
-            estado.setText(ult != null ? ("Inicio rápido · " + ult) : "Inicio rápido (sin partidas)");
+            estado.setText(ult != null
+                    ? (Idioma.t(this, "Inicio rápido") + " · " + ult)
+                    : Idioma.t(this, "Inicio rápido (sin partidas)"));
         } else if (idx >= 0 && idx < NOMBRES.length) {
-            estado.setText(NOMBRES[idx]);
+            estado.setText(Idioma.t(this, NOMBRES[idx]));
         }
     }
 
@@ -536,7 +539,7 @@ public final class LanzadorActivity extends Activity {
                 if (!latestSlot.isEmpty()) {
                     File sav = new File(savesDir, "save" + latestSlot + ".sav");
                     if (sav.isFile() && sav.length() > 0) {
-                        return latestName.isEmpty() ? "Último guardado" : latestName;
+                        return latestName.isEmpty() ? Idioma.t(this, "Último guardado") : latestName;
                     }
                 }
             } catch (IOException ignored) {}
@@ -551,8 +554,8 @@ public final class LanzadorActivity extends Activity {
                 bestSlot = s;
             }
         }
-        if (bestSlot == 4) return "Guardado rápido";
-        if (bestSlot > 0) return "Ranura " + bestSlot;
+        if (bestSlot == 4) return Idioma.t(this, "Guardado rápido");
+        if (bestSlot > 0) return Idioma.t(this, "Ranura") + " " + bestSlot;
         return null;
     }
 
@@ -597,17 +600,17 @@ public final class LanzadorActivity extends Activity {
         panel.setBackground(Estilo.panel(this));
         panel.setPadding(Estilo.dp(this, 30), Estilo.dp(this, 24), Estilo.dp(this, 30), Estilo.dp(this, 22));
 
-        TextView titulo = Estilo.texto(this, "¿Quieres salir?", 19, Estilo.AMBAR, true);
-        titulo.setShadowLayer(6, 0, 0, Estilo.CARMESI);
-        titulo.setGravity(Gravity.CENTER);
-        panel.addView(titulo);
+        txtSalirTitulo = Estilo.texto(this, Idioma.t(this, "¿Quieres salir?"), 19, Estilo.AMBAR, true);
+        txtSalirTitulo.setShadowLayer(6, 0, 0, Estilo.CARMESI);
+        txtSalirTitulo.setGravity(Gravity.CENTER);
+        panel.addView(txtSalirTitulo);
 
-        TextView msg = Estilo.texto(this, "Se cerrará el lanzador de Crow Country.", 13, Estilo.TENUE, false);
-        msg.setGravity(Gravity.CENTER);
+        txtSalirMsg = Estilo.texto(this, Idioma.t(this, "Se cerrará el lanzador de Crow Country."), 13, Estilo.TENUE, false);
+        txtSalirMsg.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams lpm = new LinearLayout.LayoutParams(-2, -2);
         lpm.topMargin = Estilo.dp(this, 6);
         lpm.bottomMargin = Estilo.dp(this, 18);
-        panel.addView(msg, lpm);
+        panel.addView(txtSalirMsg, lpm);
 
         LinearLayout filaBotones = new LinearLayout(this);
         filaBotones.setOrientation(LinearLayout.HORIZONTAL);
@@ -615,11 +618,11 @@ public final class LanzadorActivity extends Activity {
         filaBotones.setClipChildren(false);
         filaBotones.setClipToPadding(false);
 
-        btnSalirNo = Estilo.boton(this, "No", false);
+        btnSalirNo = Estilo.boton(this, Idioma.t(this, "No"), false);
         btnSalirNo.setMinWidth(Estilo.dp(this, 108));
         btnSalirNo.setOnClickListener(v -> cerrarDialogoSalir());
 
-        btnSalirSi = Estilo.boton(this, "Sí", true);
+        btnSalirSi = Estilo.boton(this, Idioma.t(this, "Sí"), true);
         btnSalirSi.setMinWidth(Estilo.dp(this, 108));
         btnSalirSi.setOnClickListener(v -> {
             MusicaLanzador.parar();
@@ -632,11 +635,11 @@ public final class LanzadorActivity extends Activity {
         filaBotones.addView(btnSalirSi, new LinearLayout.LayoutParams(-2, -2));
         panel.addView(filaBotones);
 
-        TextView ayuda = Estilo.texto(this, "◀ ▶ elegir  ·  Ⓐ confirmar  ·  Ⓑ cancelar", 11, Estilo.TENUE, false);
-        ayuda.setGravity(Gravity.CENTER);
+        txtSalirAyuda = Estilo.texto(this, Idioma.t(this, "◀ ▶ elegir  ·  Ⓐ confirmar  ·  Ⓑ cancelar"), 11, Estilo.TENUE, false);
+        txtSalirAyuda.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams lpa = new LinearLayout.LayoutParams(-2, -2);
         lpa.topMargin = Estilo.dp(this, 14);
-        panel.addView(ayuda, lpa);
+        panel.addView(txtSalirAyuda, lpa);
 
         overlaySalir.addView(panel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         raiz.addView(overlaySalir, new FrameLayout.LayoutParams(-1, -1));
@@ -698,7 +701,7 @@ public final class LanzadorActivity extends Activity {
                 ajustarTamanoVideoIntro(introVideoW, introVideoH));
 
         if (introSaltable) {
-            TextView saltar = Estilo.texto(this, "Ⓑ Saltar", 12, Estilo.TEXTO, true);
+            TextView saltar = Estilo.texto(this, Idioma.t(this, "Ⓑ Saltar"), 12, Estilo.TEXTO, true);
             GradientDrawable bg = Estilo.fondo(this, Color.argb(170, 10, 12, 18), 14);
             bg.setStroke(Estilo.dp(this, 1), Color.argb(110, 240, 168, 64));
             saltar.setBackground(bg);
@@ -889,7 +892,7 @@ public final class LanzadorActivity extends Activity {
             return;
         }
         if (inicioRapido && leerUltimoGuardadoEtiqueta() == null) {
-            Toast.makeText(this, "No hay partida guardada todavía — abriendo menú principal", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Idioma.t(this, "No hay partida guardada todavía — abriendo menú principal"), Toast.LENGTH_SHORT).show();
         }
         MusicaLanzador.parar();
         Ajustes.sincronizarArchivo(this);
@@ -912,9 +915,9 @@ public final class LanzadorActivity extends Activity {
             startActivity(i);
         } catch (Throwable t) {
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle("No se pudo iniciar el juego")
+                    .setTitle(Idioma.t(this, "No se pudo iniciar el juego"))
                     .setMessage(t.getMessage() != null ? t.getMessage() : t.toString())
-                    .setPositiveButton("Aceptar", null)
+                    .setPositiveButton(Idioma.t(this, "Aceptar"), null)
                     .show();
         }
     }
@@ -926,20 +929,18 @@ public final class LanzadorActivity extends Activity {
     private void mostrarDialogoImportar(final boolean alTerminarJugar, final boolean actualizacion) {
         if (importando) return;
         jugarTrasImportar = alTerminarJugar;
-        String titulo = actualizacion
+        String titulo = Idioma.t(this, actualizacion
                 ? "Actualizar datos OBB"
-                : "Importar Crow Country (PC)";
-        String mensaje = actualizacion
+                : "Importar Crow Country (PC)");
+        String mensaje = Idioma.t(this, actualizacion
                 ? "Esta nueva versión necesita actualizar los datos OBB desde tu archivo Crow Country.zip o carpeta de PC. Tus partidas y logros se conservarán."
-                : "Selecciona directamente tu archivo Crow Country.zip (sin descomprimir), "
-                  + "o una carpeta ya descomprimida que contenga Crow Country_Data. "
-                  + "Se importa una sola vez.";
+                : "Selecciona directamente tu archivo Crow Country.zip (sin descomprimir), o una carpeta ya descomprimida que contenga Crow Country_Data. Se importa una sola vez.");
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(titulo)
                 .setMessage(mensaje)
-                .setPositiveButton("Elegir .zip", (d, w) -> abrirSelectorZip())
-                .setNeutralButton("Elegir carpeta", (d, w) -> abrirSelectorCarpeta())
-                .setNegativeButton("Cancelar", null)
+                .setPositiveButton(Idioma.t(this, "Elegir .zip"), (d, w) -> abrirSelectorZip())
+                .setNeutralButton(Idioma.t(this, "Elegir carpeta"), (d, w) -> abrirSelectorCarpeta())
+                .setNegativeButton(Idioma.t(this, "Cancelar"), null)
                 .show();
     }
 
@@ -1633,6 +1634,36 @@ public final class LanzadorActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("salir_app", false)) {
+            finishAndRemoveTask();
+            return;
+        }
+        if (intent != null && intent.getBooleanExtra("importar_datos", false)) {
+            intent.removeExtra("importar_datos");
+            if (raiz != null) {
+                raiz.post(() -> mostrarDialogoImportar(false));
+            } else {
+                mostrarDialogoImportar(false);
+            }
+        }
+    }
+
+    private void refrescarTextosIdioma() {
+        if (txtSalirTitulo != null) txtSalirTitulo.setText(Idioma.t(this, "¿Quieres salir?"));
+        if (txtSalirMsg != null) txtSalirMsg.setText(Idioma.t(this, "Se cerrará el lanzador de Crow Country."));
+        if (txtSalirAyuda != null) txtSalirAyuda.setText(Idioma.t(this, "◀ ▶ elegir  ·  Ⓐ confirmar  ·  Ⓑ cancelar"));
+        if (btnSalirNo != null) btnSalirNo.setText(Idioma.t(this, "No"));
+        if (btnSalirSi != null) btnSalirSi.setText(Idioma.t(this, "Sí"));
+        for (int i = 0; i < botones.length && i < NOMBRES.length; i++) {
+            if (botones[i] != null) botones[i].setContentDescription(Idioma.t(this, NOMBRES[i]));
+        }
+        actualizarEtiquetaEstado(ultimo);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (introActiva) {
@@ -1649,7 +1680,7 @@ public final class LanzadorActivity extends Activity {
             int bgId = Estilo.fondoPantalla(this);
             if (bgId != 0) fondo.setImageResource(bgId);
         }
-        actualizarEtiquetaEstado(ultimo);
+        refrescarTextosIdioma();
         Estilo.pantallaCompleta(this);
         if (botones[ultimo] != null) botones[ultimo].requestFocus();
     }

@@ -208,7 +208,7 @@ final class MusicaLanzador {
 
     static String estado(Context c) {
         if (c != null && !Ajustes.musicaLanzador(c)) {
-            return "BSO: desactivada";
+            return Idioma.t(c, "BSO: desactivada");
         }
         String volInfo = infoVolumen(c);
         MediaPlayer mp = bso;
@@ -216,19 +216,27 @@ final class MusicaLanzador {
             try {
                 if (mp.isPlaying()) {
                     long kb = Math.max(1L, pistaBytes / 1024L);
-                    return "BSO: sonando (" + (pistaActual != null ? pistaActual : "?")
+                    return Idioma.t(c, "BSO: sonando") + " (" + (pistaActual != null ? pistaActual : "?")
                             + " · " + kb + " KB · vol " + volInfo + ")";
                 }
             } catch (IllegalStateException ignored) {}
         }
         List<File> pistas = c != null ? buscarPistas(Ajustes.carpetaBso(c)) : new ArrayList<>();
         if (pistas.isEmpty()) {
-            return "BSO: sin pista en almacenamiento (reimporta tu ZIP/carpeta con la banda sonora)";
+            return Idioma.t(c, "BSO: sin pista en almacenamiento (reimporta tu ZIP/carpeta con la banda sonora)");
         }
         if (ultimoEstado != null && !ultimoEstado.isEmpty()) {
-            return ultimoEstado + " · vol " + volInfo;
+            String msg = ultimoEstado;
+            if (msg.startsWith("BSO: error")) {
+                msg = Idioma.t(c, "BSO: error") + msg.substring("BSO: error".length());
+            } else if (msg.startsWith("BSO: sonando")) {
+                msg = Idioma.t(c, "BSO: sonando") + msg.substring("BSO: sonando".length());
+            } else if (msg.startsWith("BSO: desactivada")) {
+                msg = Idioma.t(c, "BSO: desactivada");
+            }
+            return msg + " · vol " + volInfo;
         }
-        return "BSO: en espera (" + pistas.size() + " pista(s) · vol " + volInfo + ")";
+        return Idioma.t(c, "BSO: en espera") + " (" + pistas.size() + " · vol " + volInfo + ")";
     }
 
     private static boolean esAudioSoportado(File f) {

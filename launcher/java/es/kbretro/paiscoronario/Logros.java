@@ -185,7 +185,7 @@ final class Logros {
 
         Set<String> ok = desbloqueados(c);
         TextView titulo = Estilo.texto(c,
-                "🏆 Logros  ·  " + ok.size() + " / " + TODOS.length,
+                "🏆 " + Idioma.t(c, "Logros") + "  ·  " + ok.size() + " / " + TODOS.length,
                 compacto ? 16 : 17, Estilo.AMBAR, true);
         titulo.setGravity(Gravity.CENTER);
         panel.addView(titulo);
@@ -220,12 +220,12 @@ final class Logros {
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(Estilo.texto(c, l.titulo, 14,
                     desbl ? Estilo.TEXTO : Estilo.TENUE, true));
-            String desc = (!desbl && l.oculto) ? "Logro oculto. Sigue explorando Crow Country." : l.descripcion;
+            String desc = (!desbl && l.oculto) ? Idioma.t(c, "Logro oculto. Sigue explorando Crow Country.") : l.descripcion;
             col.addView(Estilo.texto(c, desc, 12,
                     desbl ? Estilo.CIAN : Estilo.TENUE, false));
             fila.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            TextView estado = Estilo.texto(c, desbl ? "DESBLOQUEADO" : "BLOQUEADO",
+            TextView estado = Estilo.texto(c, Idioma.t(c, desbl ? "DESBLOQUEADO" : "BLOQUEADO"),
                     11, desbl ? Estilo.AMBAR : Estilo.TENUE, true);
             fila.addView(estado);
 
@@ -238,7 +238,7 @@ final class Logros {
         slp.topMargin = Estilo.dp(c, 8);
         panel.addView(scroll, slp);
 
-        TextView ayuda = Estilo.texto(c, "▲ / ▼ desplazarse  ·  Ⓑ volver", 11, Estilo.TENUE, false);
+        TextView ayuda = Estilo.texto(c, Idioma.t(c, "▲ / ▼ desplazarse  ·  Ⓑ volver"), 11, Estilo.TENUE, false);
         ayuda.setGravity(Gravity.CENTER);
         ayuda.setPadding(0, Estilo.dp(c, 6), 0, 0);
         panel.addView(ayuda);
