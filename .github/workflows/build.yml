@@ -202,7 +202,8 @@ jobs:
           ls -lh build/Android
           APK=$(ls build/Android/*.apk | head -n 1)
           OBB=$(ls build/Android/*.obb | head -n 1)
-          pip3 install --quiet --break-system-packages UnityPy numpy
+          pip3 install --quiet --break-system-packages "UnityPy==1.25.4" numpy
+          python3 -c "import UnityPy, sys; print('Python', sys.version.split()[0], 'UnityPy', UnityPy.__version__)"
           for attempt in 1 2 3; do
             rm -f "$RUNNER_TEMP/generic.apk"
             set +e
