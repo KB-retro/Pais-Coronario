@@ -360,6 +360,16 @@ final class Idioma {
                 "원작: SFB Games (Adam Vian & Tom Vian)\n음악: Ockeroid",
                 "原作：SFB Games (Adam Vian & Tom Vian)\n音乐：Ockeroid",
                 "原作：SFB Games (Adam Vian & Tom Vian)\n音樂：Ockeroid");
+        p("Agradecimientos especiales a @Juanmote por su manuscrito de porteo en Unity",
+                "Special thanks to @Juanmote for his Unity porting manuscript",
+                "Remerciements spéciaux à @Juanmote pour son manuscrit de portage Unity",
+                "Besonderer Dank an @Juanmote für sein Unity-Portierungsmanuskript",
+                "Agradecimentos especiais a @Juanmote pelo seu manuscrito de port para Unity",
+                "Ringraziamenti speciali a @Juanmote per il suo manoscritto di porting Unity",
+                "Unity移植マニュアルを提供してくれた @Juanmote に特別な感謝を",
+                "Unity 포팅 매뉴얼을 공유해 준 @Juanmote 님께 특별한 감사를 드립니다",
+                "特别感谢 @Juanmote 提供的 Unity 移植技术手册",
+                "特別感謝 @Juanmote 提供的 Unity 移植技術手冊");
         p("Proyecto fan, no oficial.\nTodos los créditos y derechos pertenecen a sus respectivos autores.\nEsta versión no incluye material con copyright; requiere tu copia legal de PC.",
                 "Unofficial fan port.\nAll rights belong to their respective owners.\nNo copyrighted game data is included; requires your legal PC copy.",
                 "Portage fan non officiel.\nTous droits réservés à leurs auteurs respectifs.\nAucun contenu protégé inclus ; nécessite votre copie PC légale.",

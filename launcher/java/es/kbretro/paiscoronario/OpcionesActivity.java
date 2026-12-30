@@ -373,6 +373,14 @@ public final class OpcionesActivity extends Activity {
                 autor.setGravity(Gravity.CENTER);
                 box.addView(autor);
 
+                TextView gracias = Estilo.texto(this,
+                        Idioma.t(c, "Agradecimientos especiales a @Juanmote por su manuscrito de porteo en Unity"),
+                        12.5f, Estilo.TEXTO, false);
+                gracias.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lpgr = new LinearLayout.LayoutParams(-1, -2);
+                lpgr.topMargin = Estilo.dp(this, 8);
+                box.addView(gracias, lpgr);
+
                 TextView legal = Estilo.texto(this,
                         Idioma.t(c, "Proyecto fan, no oficial.\nTodos los créditos y derechos pertenecen a sus respectivos autores.\nEsta versión no incluye material con copyright; requiere tu copia legal de PC."),
                         11.5f, Estilo.TENUE, false);

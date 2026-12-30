@@ -48,3 +48,9 @@ Port nativo de **Crow Country** para **Android (`arm64-v8a`, IL2CPP, OpenGL ES 3
 - `UnityProject/`: Proyecto base Unity (`ProjectSettings`, `AndroidManifest.xml`, escena `Boot` y espejos sincronizados).
 - `.github/workflows/build.yml`: Pipeline CI en GitHub Actions (compilación ARM64 IL2CPP + molde OBB + firma APK).
 - `docs/ANALYSIS.md`: Diagnóstico binario PC (`UnityPy`) y hoja de ruta técnica.
+
+## Créditos y agradecimientos
+
+- **Juego original:** *Crow Country* por **SFB Games** (Adam Vian & Tom Vian) · Música original de **Ockeroid**.
+- **Port Android:** **@Cerebrosolido** (`KB-retro`).
+- **Agradecimientos especiales:** a **@Juanmote** por su manuscrito técnico de porteo de Unity a Android, base fundamental para el análisis, shaders GLES3, Rewired, molde OBB y pipeline de compilación.
