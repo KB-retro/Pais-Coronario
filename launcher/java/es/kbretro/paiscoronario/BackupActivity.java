@@ -160,40 +160,51 @@ public final class BackupActivity extends Activity {
                 Toast.makeText(this, Idioma.t(this, "Copia guardada"), Toast.LENGTH_LONG).show();
                 resumen();
             } else if (pedido == IMPORTAR) {
-                new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                         .setTitle(Idioma.t(this, "Restaurar copia"))
                         .setMessage(Idioma.t(this, "Se sustituyen las partidas actuales por las de la copia."))
                         .setPositiveButton(Idioma.t(this, "Restaurar"), (d, w) -> {
                             try {
                                 int n = importar(uri);
                                 Toast.makeText(this, Idioma.t(this, "Restaurar copia") + " (" + n + ")", Toast.LENGTH_LONG).show();
-                            } catch (IOException e) {
+                            } catch (Exception e) {
                                 Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
                             }
                             resumen();
                         })
                         .setNegativeButton(Idioma.t(this, "Cancelar"), null)
-                        .show();
+                        .create();
+                dlg.setOnDismissListener(d -> Estilo.pantallaCompleta(this));
+                dlg.show();
             }
-        } catch (IOException e) {
+        } catch (Exception e) {
             Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
+    private OutputStream abrirSalidaTruncada(Uri uri) throws IOException {
+        try {
+            return getContentResolver().openOutputStream(uri, "wt");
+        } catch (IllegalArgumentException | UnsupportedOperationException e) {
+            return getContentResolver().openOutputStream(uri);
+        }
+    }
+
     private void exportar(Uri uri) throws IOException {
-        try (OutputStream o = getContentResolver().openOutputStream(uri);
-             ZipOutputStream zip = new ZipOutputStream(o)) {
+        try (OutputStream o = abrirSalidaTruncada(uri)) {
             if (o == null) throw new IOException("No se pudo abrir el archivo de salida.");
-            anadir(zip, Ajustes.carpetaSaves(this), "Saves/");
-            File[] raizFiles = Ajustes.carpetaPersistente(this).listFiles();
-            if (raizFiles != null) {
-                for (File f : raizFiles) {
-                    if (f.isFile() && f.getName().startsWith("SmoothSave")) {
-                        anadir(zip, f, f.getName());
+            try (ZipOutputStream zip = new ZipOutputStream(o)) {
+                anadir(zip, Ajustes.carpetaSaves(this), "Saves/");
+                File[] raizFiles = Ajustes.carpetaPersistente(this).listFiles();
+                if (raizFiles != null) {
+                    for (File f : raizFiles) {
+                        if (f.isFile() && f.getName().startsWith("SmoothSave")) {
+                            anadir(zip, f, f.getName());
+                        }
                     }
                 }
+                zip.finish();
             }
-            zip.finish();
         }
     }
 
@@ -216,43 +227,103 @@ public final class BackupActivity extends Activity {
         }
     }
 
-    private int importar(Uri uri) throws IOException {
-        File base = Ajustes.carpetaPersistente(this);
-        String baseCanon = base.getCanonicalPath() + File.separator;
-        int restaurados = 0;
-        byte[] buf = new byte[16 * 1024];
-        try (InputStream raw = getContentResolver().openInputStream(uri)) {
-            if (raw == null) throw new IOException("No se pudo abrir la copia.");
-            try (ZipInputStream zip = new ZipInputStream(raw)) {
-                ZipEntry e;
-                while ((e = zip.getNextEntry()) != null) {
-                    if (e.isDirectory()) {
-                        zip.closeEntry();
-                        continue;
-                    }
-                    String nombre = e.getName().replace('\\', '/');
-                    if (nombre.startsWith("Saves/") || nombre.startsWith("SmoothSave")) {
-                        File destino = new File(base, nombre);
-                        String canon = destino.getCanonicalPath();
-                        if (!canon.startsWith(baseCanon)) {
-                            throw new IOException("Ruta inválida en el ZIP: " + nombre);
-                        }
-                        File parent = destino.getParentFile();
-                        if (parent != null && !parent.exists()) parent.mkdirs();
-                        try (OutputStream out = new FileOutputStream(destino)) {
-                            int n;
-                            while ((n = zip.read(buf)) > 0) out.write(buf, 0, n);
-                        }
-                        restaurados++;
-                    }
-                    zip.closeEntry();
-                }
+    private static void borrarRecursivo(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] hijos = f.listFiles();
+            if (hijos != null) {
+                for (File h : hijos) borrarRecursivo(h);
             }
         }
-        if (restaurados == 0) {
-            throw new IOException("El ZIP no contiene archivos Saves/ ni SmoothSave.");
+        f.delete();
+    }
+
+    private static void moverContenido(File src, File dst) throws IOException {
+        if (src == null || !src.exists()) return;
+        if (src.isDirectory()) {
+            if (!dst.exists() && !dst.mkdirs()) {
+                throw new IOException("No se pudo crear " + dst.getName());
+            }
+            File[] hijos = src.listFiles();
+            if (hijos != null) {
+                for (File h : hijos) {
+                    moverContenido(h, new File(dst, h.getName()));
+                }
+            }
+        } else {
+            File parent = dst.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            if (dst.exists()) dst.delete();
+            if (!src.renameTo(dst)) {
+                byte[] buf = new byte[16 * 1024];
+                try (FileInputStream in = new FileInputStream(src);
+                     OutputStream out = new FileOutputStream(dst)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                src.delete();
+            }
         }
-        return restaurados;
+    }
+
+    private int importar(Uri uri) throws IOException {
+        File base = Ajustes.carpetaPersistente(this);
+        File stage = new File(base, ".backup_stage_" + System.currentTimeMillis());
+        if (!stage.mkdirs()) {
+            throw new IOException("No se pudo crear carpeta temporal de restauración.");
+        }
+        String stageCanon = stage.getCanonicalPath() + File.separator;
+        int restaurados = 0;
+        byte[] buf = new byte[16 * 1024];
+        try {
+            try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                if (raw == null) throw new IOException("No se pudo abrir la copia.");
+                try (ZipInputStream zip = new ZipInputStream(raw)) {
+                    ZipEntry e;
+                    while ((e = zip.getNextEntry()) != null) {
+                        if (e.isDirectory()) {
+                            zip.closeEntry();
+                            continue;
+                        }
+                        String nombre = e.getName().replace('\\', '/');
+                        boolean esSave = nombre.startsWith("Saves/");
+                        boolean esSmooth = nombre.startsWith("SmoothSave") && !nombre.contains("/");
+                        if (esSave || esSmooth) {
+                            File destino = new File(stage, nombre);
+                            String canon = destino.getCanonicalPath();
+                            if (!canon.startsWith(stageCanon)) {
+                                throw new IOException("Ruta inválida en el ZIP: " + nombre);
+                            }
+                            File parent = destino.getParentFile();
+                            if (parent != null && !parent.exists()) parent.mkdirs();
+                            try (OutputStream out = new FileOutputStream(destino)) {
+                                int n;
+                                while ((n = zip.read(buf)) > 0) out.write(buf, 0, n);
+                            }
+                            restaurados++;
+                        }
+                        zip.closeEntry();
+                    }
+                }
+            }
+            if (restaurados == 0) {
+                throw new IOException("El ZIP no contiene archivos Saves/ ni SmoothSave.");
+            }
+            // Limpiar partidas y sidecars (.pos / slots_meta.properties) anteriores solo tras extraer con éxito
+            borrarRecursivo(Ajustes.carpetaSaves(this));
+            File[] raizFiles = base.listFiles();
+            if (raizFiles != null) {
+                for (File f : raizFiles) {
+                    if (f.isFile() && f.getName().startsWith("SmoothSave")) {
+                        f.delete();
+                    }
+                }
+            }
+            moverContenido(stage, base);
+            return restaurados;
+        } finally {
+            borrarRecursivo(stage);
+        }
     }
 
     @Override

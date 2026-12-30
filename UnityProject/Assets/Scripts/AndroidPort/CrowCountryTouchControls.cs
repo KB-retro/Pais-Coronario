@@ -215,6 +215,7 @@ namespace PaisCoronario.AndroidPort
         private bool _aimWasDown;
         private float _xbLtDownTime = -1f;
         private bool _xbLtUsedCombo;
+        private bool _xbLtStartedWithToggle;
         private bool _xbLtWasHeld;
 
         private struct TouchBtn
@@ -1213,8 +1214,8 @@ namespace PaisCoronario.AndroidPort
             bool touchReloadNow;
             if (xboxMode)
             {
-                // Modo mando Xbox: LT apunta (mantener o toque corto), y RB/RT (o A/B en clásico) disparan/recargan
-                touchAim = tL2 || _aimToggle;
+                // Modo mando Xbox: LT (o RB en clásico) apunta (mantener o toque corto), y RB/RT (o A/B en clásico) disparan/recargan
+                touchAim = classicCombat ? (tR1 || tL2 || _aimToggle) : (tL2 || _aimToggle);
                 bool xbShoot = classicCombat ? (swappedSR ? tDown : tRight) : (swappedSR ? tR2 : tR1);
                 bool xbReload = classicCombat ? (swappedSR ? tRight : tDown) : (swappedSR ? tR1 : tR2);
                 touchFireNow = touchAim && xbShoot;
@@ -1252,10 +1253,10 @@ namespace PaisCoronario.AndroidPort
             _frameButtons[3] = bA || tRight || touchConfirm;                                      // Right Button (Confirm / Interact / Use)
             _frameButtons[4] = (pEffective & BIT_START) != 0 || jStart || tStart;                 // Start Button (Pause)
             _frameButtons[5] = (pEffective & BIT_SELECT) != 0 || jSelect || tSelect;              // Middle Button (Map)
-            _frameButtons[6] = (bR1 && !padRaise) || (tR1 && !(xboxMode && touchAim && !swappedSR)); // R Button
+            _frameButtons[6] = (bR1 && !padRaise) || (tR1 && !(xboxMode && touchAim && !classicCombat)) || (!xboxMode && touchAim && classicCombat); // R Button
             _frameButtons[7] = bL1 || tL1;                                                        // L Button (Inventory / Switch Weapon)
-            _frameButtons[8] = (bR2 && !padRaise) || (tR2 && !(xboxMode && touchAim && swappedSR));  // R2 Button
-            _frameButtons[9] = bL2 || tL2 || (!xboxMode && touchAim && !classicCombat);           // L2 Button
+            _frameButtons[8] = (bR2 && !padRaise) || (tR2 && !(xboxMode && touchAim && !classicCombat));  // R2 Button
+            _frameButtons[9] = bL2 || tL2 || (touchAim && !classicCombat);                        // L2 Button
             _frameButtons[10] = (pEffective & BIT_L3) != 0 || jL3;                                // L3
             _frameButtons[11] = (pEffective & BIT_R3) != 0 || jR3;                                // R3
             _frameButtons[12] = (padRaise && padShoot) || touchFireNow;                           // Combat Shoot
@@ -1496,6 +1497,7 @@ namespace PaisCoronario.AndroidPort
                 _aimWasDown = false;
                 _xbLtDownTime = -1f;
                 _xbLtUsedCombo = false;
+                _xbLtStartedWithToggle = false;
                 _xbLtWasHeld = false;
                 if (_buttons != null)
                 {
@@ -1666,8 +1668,10 @@ namespace PaisCoronario.AndroidPort
                 {
                     _xbLtDownTime = Time.unscaledTime;
                     _xbLtUsedCombo = false;
+                    _xbLtStartedWithToggle = _aimToggle;
                 }
-                if (ltHeld && (IsTouchActionHeld(7) || IsTouchActionHeld(9)))
+                if (ltHeld && (IsTouchActionHeld(7) || IsTouchActionHeld(9)
+                        || (AndroidPortBootstrap.GetCombatControlsClassic() && (IsTouchActionHeld(2) || IsTouchActionHeld(4)))))
                 {
                     _xbLtUsedCombo = true;
                 }
@@ -1677,11 +1681,12 @@ namespace PaisCoronario.AndroidPort
                     {
                         _aimToggle = !_aimToggle;
                     }
-                    else if (_aimToggle && _xbLtUsedCombo)
+                    else if (_aimToggle && (_xbLtUsedCombo || _xbLtStartedWithToggle))
                     {
                         _aimToggle = false;
                     }
                     _xbLtDownTime = -1f;
+                    _xbLtStartedWithToggle = false;
                 }
                 _xbLtWasHeld = ltHeld;
             }

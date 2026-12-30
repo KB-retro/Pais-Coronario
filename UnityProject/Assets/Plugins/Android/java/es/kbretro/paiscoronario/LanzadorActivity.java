@@ -91,6 +91,7 @@ public final class LanzadorActivity extends Activity {
     private boolean introActiva;
     private boolean introSaltable;
     private boolean esperandoPostIntro;
+    private boolean actividadVisible;
     private boolean bsoAutoRecuperado;
     private TextView avisoBso;
     private int introRawId;
@@ -100,7 +101,7 @@ public final class LanzadorActivity extends Activity {
     private final Runnable introTimeout = () -> cerrarIntro(false);
     private final Runnable arrancarBsoPostIntro = () -> {
         esperandoPostIntro = false;
-        if (!isFinishing() && !isDestroyed() && !introActiva) {
+        if (actividadVisible && !isFinishing() && !isDestroyed() && !introActiva) {
             MusicaLanzador.entrar(LanzadorActivity.this);
             intentarRecuperarBsoSiFalta();
             introHandler.postDelayed(this::actualizarAvisoBso, 1200L);
@@ -758,6 +759,7 @@ public final class LanzadorActivity extends Activity {
                 return;
             }
             MediaPlayer mp = new MediaPlayer();
+            introPlayer = mp;
             mp.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
@@ -775,7 +777,6 @@ public final class LanzadorActivity extends Activity {
             introSurface = new Surface(st);
             mp.setSurface(introSurface);
             mp.prepare();
-            introPlayer = mp;
             int vw = mp.getVideoWidth();
             int vh = mp.getVideoHeight();
             if (vw > 0 && vh > 0) ajustarTamanoVideoIntro(vw, vh);
@@ -907,7 +908,7 @@ public final class LanzadorActivity extends Activity {
                         File dst = new File(bsoDir, "bso_tema" + foundBsoExt[0]);
                         if (bsoTmp.renameTo(dst)) {
                             introHandler.post(() -> {
-                                if (!isFinishing() && !isDestroyed() && !introActiva) {
+                                if (actividadVisible && !isFinishing() && !isDestroyed() && !introActiva) {
                                     MusicaLanzador.recargar(LanzadorActivity.this);
                                     introHandler.postDelayed(verificarBsoLauncher, 1000L);
                                 }
@@ -980,7 +981,12 @@ public final class LanzadorActivity extends Activity {
         if (inicioRapido && leerUltimoGuardadoEtiqueta() == null) {
             Toast.makeText(this, Idioma.t(this, "No hay partida guardada todavía — abriendo menú principal"), Toast.LENGTH_SHORT).show();
         }
+        esperandoPostIntro = false;
+        introHandler.removeCallbacks(introTimeout);
+        introHandler.removeCallbacks(arrancarBsoPostIntro);
+        introHandler.removeCallbacks(verificarBsoLauncher);
         MusicaLanzador.parar();
+        Ajustes.recargarDesdeArchivo(this);
         Ajustes.sincronizarArchivo(this);
         lanzarUnity();
     }
@@ -1681,7 +1687,16 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (!introActiva) {
+        actividadVisible = true;
+        if (introActiva) {
+            introHandler.removeCallbacks(introTimeout);
+            introHandler.postDelayed(introTimeout, 18_000L);
+            if (introPlayer != null) {
+                try {
+                    if (!introPlayer.isPlaying()) introPlayer.start();
+                } catch (IllegalStateException ignored) {}
+            }
+        } else {
             MusicaLanzador.entrar(this);
             if (fondoVivo != null) fondoVivo.iniciar();
         }
@@ -1699,6 +1714,11 @@ public final class LanzadorActivity extends Activity {
 
     @Override
     protected void onStop() {
+        actividadVisible = false;
+        esperandoPostIntro = false;
+        introHandler.removeCallbacks(introTimeout);
+        introHandler.removeCallbacks(arrancarBsoPostIntro);
+        introHandler.removeCallbacks(verificarBsoLauncher);
         if (introActiva) {
             if (introPlayer != null) {
                 try {
@@ -1754,6 +1774,7 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ajustes.recargarDesdeArchivo(this);
         if (introActiva) {
             Estilo.pantallaCompleta(this);
             if (introPlayer != null) {

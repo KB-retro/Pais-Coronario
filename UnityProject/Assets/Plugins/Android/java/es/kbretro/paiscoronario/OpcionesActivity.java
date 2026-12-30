@@ -1,6 +1,7 @@
 package es.kbretro.paiscoronario;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -706,53 +707,62 @@ public final class OpcionesActivity extends Activity {
         Button b = Estilo.boton(this, Idioma.t(this, "Restablecer esta sección"), false);
         Estilo.foco(b, 8, () -> desplazar.centrarSuave(b));
         b.setOnClickListener(v -> {
-            SharedPreferences.Editor e = Ajustes.prefs(this).edit();
-            switch (seccion) {
-                case 1:
-                    e.remove(Ajustes.K_LANGUAGE)
-                     .remove(Ajustes.K_FPS_COUNTER)
-                     .remove(Ajustes.K_MUSICA);
-                    break;
-                case 2:
-                    e.remove(Ajustes.K_ASPECT)
-                     .remove(Ajustes.K_TARGET_FPS)
-                     .remove(Ajustes.K_RES_SCALE)
-                     .remove(Ajustes.K_UPSCALER)
-                     .remove(Ajustes.K_SHARPNESS)
-                     .remove(Ajustes.K_VISUAL_FILTER)
-                     .remove(Ajustes.K_NATIVE_FILTER)
-                     .remove(Ajustes.K_CRT_FILTER)
-                     .remove(Ajustes.K_PSX_DITHER);
-                    break;
-                case 3:
-                    e.remove(Ajustes.K_TOUCH_MODE)
-                     .remove(Ajustes.K_TOUCH_LAYOUT_169)
-                     .remove(Ajustes.K_TOUCH_LAYOUT_43)
-                     .remove(Ajustes.K_TOUCH_SCALE)
-                     .remove(Ajustes.K_TOUCH_STYLE)
-                     .remove(Ajustes.K_TOUCH_MAP)
-                     .remove(Ajustes.K_TOUCH_XBOX_169)
-                     .remove(Ajustes.K_TOUCH_XBOX_43)
-                     .remove(Ajustes.K_TOUCH_XBOX_MAP)
-                     .remove(Ajustes.K_PAD_LAYOUT)
-                     .remove(Ajustes.K_VIBRATE);
-                    break;
-                case 4:
-                    e.remove(Ajustes.K_CHEAT_GOD)
-                     .remove(Ajustes.K_CHEAT_AMMO)
-                     .remove(Ajustes.K_CHEAT_TIMER)
-                     .remove(Ajustes.K_CHEAT_BRIGHT)
-                     .remove(Ajustes.K_CHEAT_UNLOCK)
-                     .remove(Ajustes.K_CHEAT_SPEED);
-                    break;
-                default:
-                    break;
-            }
-            e.apply();
-            Ajustes.sincronizarArchivo(this);
-            MusicaLanzador.actualizar(this);
-            mostrar();
-            mostrarAviso(Idioma.t(this, "✓ Ajustes restablecidos"));
+            AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle(Idioma.t(this, "Restablecer esta sección"))
+                    .setPositiveButton(Idioma.t(this, "Restablecer"), (d, w) -> {
+                        Ajustes.recargarDesdeArchivo(this);
+                        SharedPreferences.Editor e = Ajustes.prefs(this).edit();
+                        switch (seccion) {
+                            case 1:
+                                e.remove(Ajustes.K_LANGUAGE)
+                                 .remove(Ajustes.K_FPS_COUNTER)
+                                 .remove(Ajustes.K_MUSICA);
+                                break;
+                            case 2:
+                                e.remove(Ajustes.K_ASPECT)
+                                 .remove(Ajustes.K_TARGET_FPS)
+                                 .remove(Ajustes.K_RES_SCALE)
+                                 .remove(Ajustes.K_UPSCALER)
+                                 .remove(Ajustes.K_SHARPNESS)
+                                 .remove(Ajustes.K_VISUAL_FILTER)
+                                 .remove(Ajustes.K_NATIVE_FILTER)
+                                 .remove(Ajustes.K_CRT_FILTER)
+                                 .remove(Ajustes.K_PSX_DITHER);
+                                break;
+                            case 3:
+                                e.remove(Ajustes.K_TOUCH_MODE)
+                                 .remove(Ajustes.K_TOUCH_LAYOUT_169)
+                                 .remove(Ajustes.K_TOUCH_LAYOUT_43)
+                                 .remove(Ajustes.K_TOUCH_SCALE)
+                                 .remove(Ajustes.K_TOUCH_STYLE)
+                                 .remove(Ajustes.K_TOUCH_MAP)
+                                 .remove(Ajustes.K_TOUCH_XBOX_169)
+                                 .remove(Ajustes.K_TOUCH_XBOX_43)
+                                 .remove(Ajustes.K_TOUCH_XBOX_MAP)
+                                 .remove(Ajustes.K_PAD_LAYOUT)
+                                 .remove(Ajustes.K_VIBRATE);
+                                break;
+                            case 4:
+                                e.remove(Ajustes.K_CHEAT_GOD)
+                                 .remove(Ajustes.K_CHEAT_AMMO)
+                                 .remove(Ajustes.K_CHEAT_TIMER)
+                                 .remove(Ajustes.K_CHEAT_BRIGHT)
+                                 .remove(Ajustes.K_CHEAT_UNLOCK)
+                                 .remove(Ajustes.K_CHEAT_SPEED);
+                                break;
+                            default:
+                                break;
+                        }
+                        e.apply();
+                        Ajustes.sincronizarArchivo(this);
+                        MusicaLanzador.actualizar(this);
+                        mostrar();
+                        mostrarAviso(Idioma.t(this, "✓ Ajustes restablecidos"));
+                    })
+                    .setNegativeButton(Idioma.t(this, "Cancelar"), null)
+                    .create();
+            dlg.setOnDismissListener(d -> Estilo.pantallaCompleta(this));
+            dlg.show();
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -817,6 +827,7 @@ public final class OpcionesActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ajustes.recargarDesdeArchivo(this);
         actualizarBtnVolver();
         if (filas != null) repintarFilas();
         MusicaLanzador.asegurar(this);

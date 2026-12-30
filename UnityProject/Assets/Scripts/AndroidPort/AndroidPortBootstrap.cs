@@ -661,7 +661,6 @@ namespace PaisCoronario.AndroidPort
             }
             catch (Exception) { }
 #endif
-            _propsLoaded = true;
             _cachedProps = null;
             return null;
         }

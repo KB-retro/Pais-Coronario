@@ -15,14 +15,15 @@ import android.widget.TextView;
 
 import com.unity3d.player.UnityPlayer;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /** Catálogo oficial de los 15 logros de Steam de Crow Country (AppID 1996010)
@@ -112,9 +113,9 @@ final class Logros {
         if (c == null) return res;
         File f = archivoLogros(c);
         if (!f.isFile()) return res;
-        try {
-            List<String> lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
-            for (String line : lines) {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
                 String t = line.trim();
                 if (!t.isEmpty() && !t.startsWith("#")) {
                     res.add(t);

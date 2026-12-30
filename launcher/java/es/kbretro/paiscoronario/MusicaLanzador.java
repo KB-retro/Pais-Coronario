@@ -46,8 +46,10 @@ final class MusicaLanzador {
     private static final int MAX_REINTENTOS = 2;
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final Object LOCK = new Object();
     private static final IdentityHashMap<Activity, Boolean> ACTIVAS = new IdentityHashMap<>();
     private static int pantallasAnonimas;
+    private static volatile int generacion;
 
     private static volatile Context appContext;
     private static volatile String pistaActual;
@@ -58,6 +60,7 @@ final class MusicaLanzador {
 
     // Estado del motor PCM (MediaExtractor + MediaCodec + AudioTrack)
     private static volatile Thread pcmHilo;
+    private static volatile AudioTrack pcmTrackActivo;
     private static volatile boolean pcmEjecutando;
     private static volatile boolean pcmActivo;
     private static volatile long pcmFramesEscritos;
@@ -67,7 +70,7 @@ final class MusicaLanzador {
 
     // Estado del respaldo MediaPlayer (mantiene FileInputStream vivo mientras suena)
     private static volatile MediaPlayer mpRespaldo;
-    private static FileInputStream mpFis;
+    private static volatile FileInputStream mpFis;
 
     // AudioFocus
     private static AudioManager audioManager;
@@ -240,16 +243,7 @@ final class MusicaLanzador {
         pararInterno(true);
     }
 
-    private static void pararInterno(boolean liberarFoco) {
-        // 1) Parar hilo PCM
-        pcmEjecutando = false;
-        pcmActivo = false;
-        Thread t = pcmHilo;
-        pcmHilo = null;
-        if (t != null) {
-            t.interrupt();
-        }
-        // 2) Parar respaldo MediaPlayer y cerrar su FileInputStream
+    private static void cerrarMediaPlayerLocked() {
         MediaPlayer mp = mpRespaldo;
         mpRespaldo = null;
         if (mp != null) {
@@ -263,8 +257,31 @@ final class MusicaLanzador {
         if (fis != null) {
             try { fis.close(); } catch (IOException ignored) {}
         }
-        motorActivo = "";
-        pcmFramesEscritos = 0L;
+    }
+
+    private static void pararInterno(boolean liberarFoco) {
+        AudioTrack tr;
+        Thread t;
+        synchronized (LOCK) {
+            generacion++;
+            // 1) Parar hilo PCM
+            pcmEjecutando = false;
+            pcmActivo = false;
+            tr = pcmTrackActivo;
+            pcmTrackActivo = null;
+            t = pcmHilo;
+            pcmHilo = null;
+            // 2) Parar respaldo MediaPlayer y cerrar su FileInputStream
+            cerrarMediaPlayerLocked();
+            motorActivo = "";
+            pcmFramesEscritos = 0L;
+        }
+        if (tr != null) {
+            liberarAudioTrack(tr);
+        }
+        if (t != null) {
+            t.interrupt();
+        }
         if (liberarFoco) {
             liberarFocoAudio();
         }
@@ -381,46 +398,63 @@ final class MusicaLanzador {
     }
 
     private static void arrancarHiloPcm(final Context app, final List<File> pistas) {
+        final int miGen;
+        final Thread hilo;
         pararInterno(false);
-        final File primera = pistas.get(0);
-        pistaActual = primera.getName();
-        pistaBytes = primera.length();
-        pcmFramesEscritos = 0L;
-        pcmSampleRate = 0;
-        pcmChannels = 0;
-        inicioMs = SystemClock.uptimeMillis();
-        motorActivo = "PCM";
-        ultimoEstado = "BSO: iniciando PCM (" + pistaActual + ")";
-        pcmEjecutando = true;
-        pcmActivo = true;
+        synchronized (LOCK) {
+            miGen = generacion;
+            final File primera = pistas.get(0);
+            pistaActual = primera.getName();
+            pistaBytes = primera.length();
+            pcmFramesEscritos = 0L;
+            pcmSampleRate = 0;
+            pcmChannels = 0;
+            inicioMs = SystemClock.uptimeMillis();
+            motorActivo = "PCM";
+            ultimoEstado = "BSO: iniciando PCM (" + pistaActual + ")";
+            pcmEjecutando = true;
+            pcmActivo = true;
 
-        Thread hilo = new Thread(() -> {
-            String errPcm = null;
-            for (File pista : pistas) {
-                if (!pcmEjecutando || Thread.currentThread().isInterrupted()) return;
+            hilo = new Thread(() -> {
+                String errPcm = null;
                 try {
-                    pistaActual = pista.getName();
-                    pistaBytes = pista.length();
-                    reproducirPcmLoop(pista);
-                    return;
-                } catch (Throwable e) {
-                    errPcm = pista.getName() + ": " + e.getClass().getSimpleName()
-                            + (e.getMessage() != null ? " (" + e.getMessage() + ")" : "");
-                    android.util.Log.w("CrowCountry", "BSO PCM falló: " + errPcm, e);
+                    for (File pista : pistas) {
+                        if (miGen != generacion || !pcmEjecutando || Thread.currentThread().isInterrupted()) return;
+                        try {
+                            synchronized (LOCK) {
+                                if (miGen != generacion) return;
+                                pistaActual = pista.getName();
+                                pistaBytes = pista.length();
+                                pcmActivo = true;
+                            }
+                            reproducirPcmLoop(pista, miGen);
+                            return;
+                        } catch (Throwable e) {
+                            if (miGen != generacion) return;
+                            errPcm = pista.getName() + ": " + e.getClass().getSimpleName()
+                                    + (e.getMessage() != null ? " (" + e.getMessage() + ")" : "");
+                            android.util.Log.w("CrowCountry", "BSO PCM falló: " + errPcm, e);
+                        }
+                    }
+                    if (miGen != generacion || !pcmEjecutando) return;
+                    final String fallo = errPcm;
+                    UI.post(() -> {
+                        if (miGen != generacion || !hayPantallaActiva() || !Ajustes.musicaLanzador(app)) return;
+                        android.util.Log.w("CrowCountry", "BSO PCM no disponible, intentando respaldo MediaPlayer");
+                        arrancarRespaldoMediaPlayer(app, pistas, fallo, miGen);
+                    });
+                } finally {
+                    synchronized (LOCK) {
+                        if (miGen == generacion) {
+                            pcmActivo = false;
+                        }
+                    }
                 }
-            }
-            if (!pcmEjecutando) return;
-            pcmActivo = false;
-            final String fallo = errPcm;
-            UI.post(() -> {
-                if (!hayPantallaActiva() || !Ajustes.musicaLanzador(app)) return;
-                android.util.Log.w("CrowCountry", "BSO PCM no disponible, intentando respaldo MediaPlayer");
-                arrancarRespaldoMediaPlayer(app, pistas, fallo);
-            });
-        }, "bso-pcm");
-        hilo.setDaemon(true);
-        hilo.setPriority(Thread.NORM_PRIORITY);
-        pcmHilo = hilo;
+            }, "bso-pcm");
+            hilo.setDaemon(true);
+            hilo.setPriority(Thread.NORM_PRIORITY);
+            pcmHilo = hilo;
+        }
         hilo.start();
     }
 
@@ -494,7 +528,16 @@ final class MusicaLanzador {
         return outPos;
     }
 
-    private static void reproducirPcmLoop(File pista) throws IOException {
+    private static void verificarPcm16(MediaFormat fmt) throws IOException {
+        if (Build.VERSION.SDK_INT >= 24 && fmt != null && fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+            int enc = fmt.getInteger(MediaFormat.KEY_PCM_ENCODING);
+            if (enc != AudioFormat.ENCODING_PCM_16BIT) {
+                throw new IOException("PCM encoding no soportado: " + enc);
+            }
+        }
+    }
+
+    private static void reproducirPcmLoop(File pista, int miGen) throws IOException {
         FileInputStream fis = null;
         MediaExtractor extractor = null;
         MediaCodec codec = null;
@@ -531,15 +574,29 @@ final class MusicaLanzador {
 
             byte[] rawBuf = new byte[16384];
             byte[] outBuf = new byte[16384];
+            long framesVuelta = 0L;
 
             if ("audio/raw".equalsIgnoreCase(mime)) {
+                verificarPcm16(format);
                 track = crearAudioTrack(sampleRate, channels);
-                ByteBuffer bb = ByteBuffer.allocateDirect(16384);
+                synchronized (LOCK) {
+                    if (miGen != generacion) {
+                        return;
+                    }
+                    pcmTrackActivo = track;
+                }
+                int maxIn = format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)
+                        ? format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 16384;
+                ByteBuffer bb = ByteBuffer.allocateDirect(Math.max(16384, Math.min(maxIn, 256 * 1024)));
                 int outCh = channels <= 1 ? 1 : 2;
-                while (pcmEjecutando && !Thread.currentThread().isInterrupted()) {
+                while (miGen == generacion && pcmEjecutando && !Thread.currentThread().isInterrupted()) {
                     bb.clear();
                     int read = extractor.readSampleData(bb, 0);
                     if (read < 0) {
+                        if (framesVuelta == 0L) {
+                            throw new IOException("EOF sin muestras PCM");
+                        }
+                        framesVuelta = 0L;
                         extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                         continue;
                     }
@@ -552,8 +609,13 @@ final class MusicaLanzador {
                     int outLen = prepararPcm16(rawBuf, read, outBuf, channels, VOLUMEN_BSO);
                     if (outLen > 0) {
                         int written = track.write(outBuf, 0, outLen);
+                        if (written < 0) {
+                            throw new IOException("AudioTrack.write=" + written);
+                        }
                         if (written > 0) {
-                            pcmFramesEscritos += written / (outCh * 2);
+                            int f = written / (outCh * 2);
+                            pcmFramesEscritos += f;
+                            framesVuelta += f;
                         }
                     }
                     extractor.advance();
@@ -570,7 +632,7 @@ final class MusicaLanzador {
             boolean inputEof = false;
             int outCh = channels <= 1 ? 1 : 2;
 
-            while (pcmEjecutando && !Thread.currentThread().isInterrupted()) {
+            while (miGen == generacion && pcmEjecutando && !Thread.currentThread().isInterrupted()) {
                 if (!inputEof) {
                     int inIdx = codec.dequeueInputBuffer(10_000L);
                     if (inIdx >= 0) {
@@ -593,17 +655,25 @@ final class MusicaLanzador {
                 int outIdx = codec.dequeueOutputBuffer(info, 10_000L);
                 if (outIdx >= 0) {
                     ByteBuffer decBuf = codec.getOutputBuffer(outIdx);
-                    if (decBuf != null && info.size > 0 && pcmEjecutando) {
+                    if (decBuf != null && info.size > 0 && miGen == generacion && pcmEjecutando) {
                         if (track == null) {
                             MediaFormat outFmt = codec.getOutputFormat();
-                            if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                                sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                            }
-                            if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                                channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                            }
+                            verificarPcm16(outFmt);
+                            int outSr = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                                    ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
+                            int outChannels = outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                                    ? outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : channels;
+                            if (outSr >= 8000 && outSr <= 192000) sampleRate = outSr;
+                            if (outChannels >= 1 && outChannels <= 8) channels = outChannels;
                             outCh = channels <= 1 ? 1 : 2;
                             track = crearAudioTrack(sampleRate, channels);
+                            synchronized (LOCK) {
+                                if (miGen != generacion) {
+                                    codec.releaseOutputBuffer(outIdx, false);
+                                    return;
+                                }
+                                pcmTrackActivo = track;
+                            }
                         }
                         if (info.size > rawBuf.length) {
                             rawBuf = new byte[info.size];
@@ -613,16 +683,25 @@ final class MusicaLanzador {
                         decBuf.limit(info.offset + info.size);
                         decBuf.get(rawBuf, 0, info.size);
                         int outLen = prepararPcm16(rawBuf, info.size, outBuf, channels, VOLUMEN_BSO);
-                        if (outLen > 0 && pcmEjecutando) {
+                        if (outLen > 0 && miGen == generacion && pcmEjecutando) {
                             int written = track.write(outBuf, 0, outLen);
+                            if (written < 0) {
+                                throw new IOException("AudioTrack.write=" + written);
+                            }
                             if (written > 0) {
-                                pcmFramesEscritos += written / (outCh * 2);
+                                int f = written / (outCh * 2);
+                                pcmFramesEscritos += f;
+                                framesVuelta += f;
                                 ultimoEstado = "BSO: sonando [PCM " + sampleRate + "Hz " + outCh + "ch · " + pistaActual + "]";
                             }
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        if (framesVuelta == 0L) {
+                            throw new IOException("EOF sin muestras PCM");
+                        }
+                        framesVuelta = 0L;
                         // Bucle continuo sin recrear AudioTrack
                         extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                         codec.flush();
@@ -630,23 +709,36 @@ final class MusicaLanzador {
                     }
                 } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat outFmt = codec.getOutputFormat();
+                    verificarPcm16(outFmt);
                     int newSr = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
                             ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
                     int newCh = outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
                             ? outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : channels;
                     if (newSr >= 8000 && newSr <= 192000 && newCh >= 1 && newCh <= 8) {
+                        channels = newCh;
                         int newOutCh = newCh <= 1 ? 1 : 2;
                         if (track == null || newSr != pcmSampleRate || newOutCh != pcmChannels) {
+                            synchronized (LOCK) {
+                                if (pcmTrackActivo == track) pcmTrackActivo = null;
+                            }
                             liberarAudioTrack(track);
                             sampleRate = newSr;
-                            channels = newCh;
                             outCh = newOutCh;
                             track = crearAudioTrack(sampleRate, channels);
+                            synchronized (LOCK) {
+                                if (miGen != generacion) {
+                                    return;
+                                }
+                                pcmTrackActivo = track;
+                            }
                         }
                     }
                 }
             }
         } finally {
+            synchronized (LOCK) {
+                if (pcmTrackActivo == track) pcmTrackActivo = null;
+            }
             liberarAudioTrack(track);
             if (codec != null) {
                 try { codec.stop(); } catch (RuntimeException ignored) {}
@@ -658,15 +750,15 @@ final class MusicaLanzador {
             if (fis != null) {
                 try { fis.close(); } catch (IOException ignored) {}
             }
-            if (Thread.currentThread() == pcmHilo) {
-                pcmActivo = false;
-            }
         }
     }
 
-    private static void arrancarRespaldoMediaPlayer(final Context app, final List<File> pistas, final String errorPcm) {
+    private static void arrancarRespaldoMediaPlayer(final Context app, final List<File> pistas, final String errorPcm, final int miGen) {
         String ultimoError = errorPcm;
         for (File pista : pistas) {
+            if (miGen != generacion || !hayPantallaActiva() || !Ajustes.musicaLanzador(app)) {
+                return;
+            }
             MediaPlayer mp = null;
             FileInputStream fis = null;
             try {
@@ -700,13 +792,21 @@ final class MusicaLanzador {
                 mp.prepare();
                 mp.setLooping(true);
                 mp.setVolume(VOLUMEN_BSO, VOLUMEN_BSO);
-                mp.start();
-                mpRespaldo = mp;
-                mpFis = fis;
-                pistaActual = pista.getName();
-                pistaBytes = pista.length();
-                motorActivo = "MP";
-                ultimoEstado = "BSO: sonando [MP · " + pistaActual + "]";
+                synchronized (LOCK) {
+                    if (miGen != generacion || !hayPantallaActiva() || !Ajustes.musicaLanzador(app)) {
+                        mp.release();
+                        fis.close();
+                        return;
+                    }
+                    cerrarMediaPlayerLocked();
+                    mp.start();
+                    mpRespaldo = mp;
+                    mpFis = fis;
+                    pistaActual = pista.getName();
+                    pistaBytes = pista.length();
+                    motorActivo = "MP";
+                    ultimoEstado = "BSO: sonando [MP · " + pistaActual + "]";
+                }
                 return;
             } catch (IOException | RuntimeException e) {
                 ultimoError = (errorPcm != null ? errorPcm + " | " : "") + "MP: " + e.getClass().getSimpleName();

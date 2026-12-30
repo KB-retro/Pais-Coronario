@@ -107,6 +107,7 @@ public final class EditarTactilActivity extends Activity {
     private boolean esCuadrado;
     private int scalePct = 100;
     private int touchStyle = 0; // 0 = Crow Country, 1 = Xbox
+    private boolean crowModificado, xboxModificado, crowReset, xboxReset;
     private EditorCanvasView lienzo;
     private TextView lblScale;
     private Button btnEstilo;
@@ -156,6 +157,7 @@ public final class EditarTactilActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ajustes.recargarDesdeArchivo(this);
         esCuadrado = Estilo.esPantallaCuadrada(this);
         scalePct = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Ajustes.touchScale(this)));
         touchStyle = Ajustes.touchStyle(this);
@@ -247,8 +249,7 @@ public final class EditarTactilActivity extends Activity {
         bar.addView(btnCancel, lpBtn(-2, Estilo.dp(this, 32)));
 
         hsv.addView(bar, new FrameLayout.LayoutParams(-2, -2));
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        blp.topMargin = Estilo.dp(this, 10);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         int sideMargin = Estilo.dp(this, 8);
         blp.leftMargin = sideMargin;
         blp.rightMargin = sideMargin;
@@ -259,8 +260,8 @@ public final class EditarTactilActivity extends Activity {
         ayuda.setTextSize(11.5f);
         ayuda.setShadowLayer(4, 0, 1, Color.BLACK);
         actualizarAyudaLabel();
-        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hlp.bottomMargin = Estilo.dp(this, 8);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        hlp.topMargin = Estilo.dp(this, 64);
         root.addView(ayuda, hlp);
 
         setContentView(root);
@@ -490,8 +491,15 @@ public final class EditarTactilActivity extends Activity {
     private void restablecer() {
         scalePct = 100;
         Item[] defList = touchStyle == 1 ? crearItemsXbox(esCuadrado) : crearItemsCrow(esCuadrado);
-        if (touchStyle == 1) itemsXbox = defList;
-        else itemsCrow = defList;
+        if (touchStyle == 1) {
+            itemsXbox = defList;
+            xboxReset = true;
+            xboxModificado = false;
+        } else {
+            itemsCrow = defList;
+            crowReset = true;
+            crowModificado = false;
+        }
         actualizarEscalaLabel();
         if (lienzo != null) lienzo.invalidate();
     }
@@ -523,11 +531,15 @@ public final class EditarTactilActivity extends Activity {
         Ajustes.setTouchMap(this, serializarMapa(itemsCrow));
         Ajustes.setTouchXboxMap(this, serializarMapa(itemsXbox));
         if (esCuadrado) {
-            Ajustes.setTouchLayout43(this, serializarLayout(itemsCrow));
-            Ajustes.setTouchXbox43(this, serializarLayout(itemsXbox));
+            if (crowReset) Ajustes.setTouchLayout43(this, "");
+            else if (crowModificado) Ajustes.setTouchLayout43(this, serializarLayout(itemsCrow));
+            if (xboxReset) Ajustes.setTouchXbox43(this, "");
+            else if (xboxModificado) Ajustes.setTouchXbox43(this, serializarLayout(itemsXbox));
         } else {
-            Ajustes.setTouchLayout169(this, serializarLayout(itemsCrow));
-            Ajustes.setTouchXbox169(this, serializarLayout(itemsXbox));
+            if (crowReset) Ajustes.setTouchLayout169(this, "");
+            else if (crowModificado) Ajustes.setTouchLayout169(this, serializarLayout(itemsCrow));
+            if (xboxReset) Ajustes.setTouchXbox169(this, "");
+            else if (xboxModificado) Ajustes.setTouchXbox169(this, serializarLayout(itemsXbox));
         }
         Toast.makeText(this, Idioma.t(this, "Controles táctiles guardados"), Toast.LENGTH_SHORT).show();
         setResult(RESULT_OK);
@@ -569,13 +581,17 @@ public final class EditarTactilActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
-            int k = e.getKeyCode();
-            if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK) {
+        int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                return true;
+            }
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
                 setResult(RESULT_CANCELED);
                 finish();
                 return true;
             }
+            return true;
         }
         return super.dispatchKeyEvent(e);
     }
@@ -970,8 +986,20 @@ public final class EditarTactilActivity extends Activity {
                         }
                         if (movedBeyondSlop) {
                             Item it = list[dragIdx];
-                            it.x = clamp01((tx + dragOffX) / w);
-                            it.y = clamp01((ty + dragOffY) / h);
+                            RectF r = itemRect(it, w, h);
+                            float minX = Math.min(0.45f, (r.width() * 0.5f) / w);
+                            float minY = Math.min(0.45f, (r.height() * 0.5f) / h);
+                            float nx = (tx + dragOffX) / w;
+                            float ny = (ty + dragOffY) / h;
+                            it.x = Math.max(minX, Math.min(1f - minX, nx));
+                            it.y = Math.max(minY, Math.min(1f - minY, ny));
+                            if (touchStyle == 1) {
+                                xboxModificado = true;
+                                xboxReset = false;
+                            } else {
+                                crowModificado = true;
+                                crowReset = false;
+                            }
                             invalidate();
                         }
                         return true;

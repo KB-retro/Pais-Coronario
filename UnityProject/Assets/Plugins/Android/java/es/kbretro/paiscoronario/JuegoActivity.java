@@ -515,6 +515,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     private int vistaJuego = 0; // 0=principal, 1=guardar ranuras, 2=cargar ranuras
     private int filaIndice = 0;
     private long ultimoMovStickMs = 0L;
+    private long ultimoMovStickHMs = 0L;
+    private long ultimoMovKeyMs = 0L;
     private long ultimoAccionMenuMs = 0L;
     private boolean menuAbierto = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -559,9 +561,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instancia = this;
-        if (getIntent() != null && getIntent().getBooleanExtra("inicio_rapido", false)) {
-            inicioRapido = true;
-        }
+        Ajustes.recargarDesdeArchivo(this);
+        inicioRapido = getIntent() != null && getIntent().getBooleanExtra("inicio_rapido", false);
         vibracionPrefCache = Ajustes.vibracion(this);
         resetPadState();
         padActivo = Estilo.hayMando();
@@ -574,8 +575,8 @@ public class JuegoActivity extends UnityPlayerActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null && intent.getBooleanExtra("inicio_rapido", false)) {
-            inicioRapido = true;
+        if (intent != null) {
+            inicioRapido = intent.getBooleanExtra("inicio_rapido", false);
         }
     }
 
@@ -583,6 +584,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_EDIT_TOUCH) {
+            Ajustes.recargarDesdeArchivo(this);
             notificarUnity();
             if (menuAbierto) pintarSeccionMenu();
             Estilo.pantallaCompleta(this);
@@ -590,7 +592,17 @@ public class JuegoActivity extends UnityPlayerActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        Ajustes.recargarDesdeArchivo(this);
+        if (menuAbierto && mUnityPlayer != null) {
+            mUnityPlayer.pause();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null);
         detenerVibracion();
         if (instancia == this) instancia = null;
         Logros.oyente = null;
@@ -608,6 +620,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            Ajustes.recargarDesdeArchivo(this);
             vibracionPrefCache = Ajustes.vibracion(this);
             padActivo = Estilo.hayMando();
             padLayoutAuto = detectarControlModeDispositivo();
@@ -752,6 +765,11 @@ public class JuegoActivity extends UnityPlayerActivity {
         }
 
         if (menuAbierto) {
+            if (kc == KeyEvent.KEYCODE_VOLUME_UP
+                    || kc == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || kc == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                return super.dispatchKeyEvent(event);
+            }
             if (action == KeyEvent.ACTION_DOWN) {
                 boolean primerPulso = (event.getRepeatCount() == 0);
                 long now = SystemClock.uptimeMillis();
@@ -767,15 +785,15 @@ public class JuegoActivity extends UnityPlayerActivity {
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_W) {
-                    if (primerPulso || now - ultimoMovStickMs >= 180L) {
-                        ultimoMovStickMs = now;
+                    if (primerPulso || now - ultimoMovKeyMs >= 180L) {
+                        ultimoMovKeyMs = now;
                         moverSeleccion(-1);
                     }
                     return true;
                 }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN || kc == KeyEvent.KEYCODE_S) {
-                    if (primerPulso || now - ultimoMovStickMs >= 180L) {
-                        ultimoMovStickMs = now;
+                    if (primerPulso || now - ultimoMovKeyMs >= 180L) {
+                        ultimoMovKeyMs = now;
                         moverSeleccion(1);
                     }
                     return true;
@@ -860,6 +878,16 @@ public class JuegoActivity extends UnityPlayerActivity {
                 } else if (Math.abs(v) < 0.25f) {
                     ultimoMovStickMs = 0L;
                 }
+
+                float x = event.getAxisValue(MotionEvent.AXIS_X);
+                float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+                float h = Math.abs(hatX) > Math.abs(x) ? hatX : x;
+                if (Math.abs(h) > 0.55f && now - ultimoMovStickHMs >= 200L) {
+                    ultimoMovStickHMs = now;
+                    cambiarFilaActual(h > 0f ? 1 : -1);
+                } else if (Math.abs(h) < 0.25f) {
+                    ultimoMovStickHMs = 0L;
+                }
             }
             return true;
         }
@@ -911,11 +939,14 @@ public class JuegoActivity extends UnityPlayerActivity {
     }
 
     private void abrirMenu() {
+        Ajustes.recargarDesdeArchivo(this);
         menuAbierto = true;
         seccionMenu = 0;
         vistaJuego = 0;
         filaIndice = 0;
         ultimoMovStickMs = 0L;
+        ultimoMovStickHMs = 0L;
+        ultimoMovKeyMs = 0L;
         detenerVibracion();
         resetPadState();
         pintarSeccionMenu();
