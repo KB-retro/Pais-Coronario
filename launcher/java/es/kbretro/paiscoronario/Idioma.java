@@ -124,6 +124,27 @@ final class Idioma {
 
         // Opciones / pestañas
         p("Juego", "Game", "Jeu", "Spiel", "Jogo", "Gioco", "ゲーム", "게임", "游戏", "遊戲");
+        p("Sistema", "System", "Système", "System", "Sistema", "Sistema", "システム", "시스템", "系统", "系統");
+        p("🎵  Elegir música del lanzador (.mp3 / .ogg)",
+                "🎵  Choose launcher music (.mp3 / .ogg)",
+                "🎵  Choisir la musique (.mp3 / .ogg)",
+                "🎵  Launcher-Musik wählen (.mp3 / .ogg)",
+                "🎵  Escolher música (.mp3 / .ogg)",
+                "🎵  Scegli musica (.mp3 / .ogg)",
+                "🎵  ランチャー音楽を選択 (.mp3 / .ogg)",
+                "🎵  런처 음악 선택 (.mp3 / .ogg)",
+                "🎵  选择启动器音乐 (.mp3 / .ogg)",
+                "🎵  選擇啟動器音樂 (.mp3 / .ogg)");
+        p("✓ Música del lanzador actualizada",
+                "✓ Launcher music updated",
+                "✓ Musique mise à jour",
+                "✓ Launcher-Musik aktualisiert",
+                "✓ Música atualizada",
+                "✓ Musica aggiornata",
+                "✓ ランチャー音楽を更新しました",
+                "✓ 런처 음악이 업데이트되었습니다",
+                "✓ 启动器音乐已更新",
+                "✓ 啟動器音樂已更新");
         p("Imagen", "Display", "Image", "Bild", "Imagem", "Immagine", "映像", "화면", "画面", "畫面");
         p("Controles", "Controls", "Contrôles", "Steuerung", "Controles", "Controlli", "操作", "조작", "控制", "控制");
         p("Trucos", "Cheats", "Triche", "Cheats", "Trapaças", "Trucchi", "チート", "치트", "作弊", "作弊");

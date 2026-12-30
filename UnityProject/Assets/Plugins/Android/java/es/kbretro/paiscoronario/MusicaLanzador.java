@@ -5,6 +5,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -104,19 +105,39 @@ final class MusicaLanzador {
         return "?/?";
     }
 
-    private static void prepararDesdeArchivo(MediaPlayer mp, File pista) throws IOException {
+    private static void prepararDesdeArchivo(Context app, MediaPlayer mp, File pista) throws IOException {
         mp.setAudioAttributes(crearAudioAttributes());
         try {
             mp.setDataSource(pista.getAbsolutePath());
             mp.prepare();
+            return;
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("CrowCountry", "BSO path falló (" + pista.getName() + "), probando FD síncrono", e);
+        }
+        try {
             mp.reset();
             mp.setAudioAttributes(crearAudioAttributes());
             try (FileInputStream fis = new FileInputStream(pista)) {
                 mp.setDataSource(fis.getFD());
                 mp.prepare();
             }
+            return;
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("CrowCountry", "BSO FD falló (" + pista.getName() + "), probando Uri.fromFile", e);
+        }
+        mp.reset();
+        mp.setAudioAttributes(crearAudioAttributes());
+        mp.setDataSource(app, Uri.fromFile(pista));
+        mp.prepare();
+    }
+
+    static boolean estaSonando() {
+        MediaPlayer mp = bso;
+        if (mp == null) return false;
+        try {
+            return mp.isPlaying();
+        } catch (IllegalStateException ignored) {
+            return false;
         }
     }
 
@@ -216,8 +237,10 @@ final class MusicaLanzador {
             try {
                 if (mp.isPlaying()) {
                     long kb = Math.max(1L, pistaBytes / 1024L);
+                    int pos = 0;
+                    try { pos = mp.getCurrentPosition(); } catch (IllegalStateException ignored) {}
                     return Idioma.t(c, "BSO: sonando") + " (" + (pistaActual != null ? pistaActual : "?")
-                            + " · " + kb + " KB · vol " + volInfo + ")";
+                            + " · " + kb + " KB · pos " + pos + "ms · vol " + volInfo + ")";
                 }
             } catch (IllegalStateException ignored) {}
         }
@@ -326,7 +349,7 @@ final class MusicaLanzador {
                     return true;
                 });
                 // Orden seguro para MediaTek/NuPlayer (Android 14): prepare() síncrono ANTES de setLooping/setVolume
-                prepararDesdeArchivo(mp, pista);
+                prepararDesdeArchivo(app, mp, pista);
                 mp.setLooping(true);
                 mp.setVolume(0.55f, 0.55f);
                 mp.start();

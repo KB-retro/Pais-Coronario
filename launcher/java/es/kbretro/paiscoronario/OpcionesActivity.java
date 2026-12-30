@@ -2,12 +2,16 @@ package es.kbretro.paiscoronario;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -17,12 +21,21 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Opciones por secciones (Juego, Imagen, Controles, Trucos, Créditos) estilo Ferrari-Chic.
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
+
+/** Opciones por secciones (Juego, Sistema, Imagen, Controles, Trucos, Créditos).
  *  Con mando: arriba/abajo elige, izquierda/derecha o Ⓐ cambia, L1/R1 cambia de
  *  sección y Ⓑ vuelve. «Calidad gráfica» abre directamente la sección Imagen. */
 public final class OpcionesActivity extends Activity {
     static final String SECCION = "seccion";
-    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos", "Créditos" };
+    static final int SEC_SISTEMA = 1;
+    static final int SEC_IMAGEN = 2;
+    private static final int REQ_BSO = 3001;
+    private static final String[] SECCIONES = { "Juego", "Sistema", "Imagen", "Controles", "Trucos", "Créditos" };
 
     private int seccion;
     private LinearLayout pestanas, filas;
@@ -42,6 +55,7 @@ public final class OpcionesActivity extends Activity {
     private void refrescarNotaBso() {
         if (notaBso != null) {
             notaBso.setText(MusicaLanzador.estado(this));
+            notaBso.setTextColor(MusicaLanzador.estaSonando() ? Estilo.TENUE : Estilo.AMBAR);
         }
     }
 
@@ -161,12 +175,12 @@ public final class OpcionesActivity extends Activity {
         pestanas.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
-            TextView t = Estilo.texto(this, Idioma.t(this, SECCIONES[i]), esCuad ? 12.5f : 13.5f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            TextView t = Estilo.texto(this, Idioma.t(this, SECCIONES[i]), esCuad ? 11.2f : 13.0f, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
             t.setShadowLayer(4, 0, 1, Color.argb(200, 0, 0, 0));
-            t.setPadding(Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8), Estilo.dp(this, esCuad ? 11 : 16), Estilo.dp(this, 8));
+            t.setPadding(Estilo.dp(this, esCuad ? 7 : 14), Estilo.dp(this, 8), Estilo.dp(this, esCuad ? 7 : 14), Estilo.dp(this, 8));
             t.setBackground(Estilo.pestana(this, i == seccion));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
+            tp.setMargins(Estilo.dp(this, esCuad ? 2 : 3), 0, Estilo.dp(this, esCuad ? 2 : 3), 0);
             t.setOnClickListener(v -> { seccion = n; mostrar(); });
             Estilo.foco(t, 8, null);
             pestanas.addView(t, tp);
@@ -176,16 +190,22 @@ public final class OpcionesActivity extends Activity {
         final Context c = this;
         switch (seccion) {
             case 0:
-                fila(Idioma.t(c, "Idioma"), Idioma.opciones(c), new PrefValor(c, PrefValor.LANGUAGE));
                 fila(Idioma.t(c, "Música del lanzador"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.MUSICA));
                 notaBso = nota(MusicaLanzador.estado(c));
-                fila(Idioma.t(c, "Contador de FPS"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.FPS_COUNTER));
+                refrescarNotaBso();
+                Button btnBso = Estilo.boton(this, Idioma.t(c, "🎵  Elegir música del lanzador (.mp3 / .ogg)"), false);
+                Estilo.foco(btnBso, 8, () -> desplazar.centrarSuave(btnBso));
+                btnBso.setOnClickListener(v -> abrirSelectorBso());
+                LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(-1, -2);
+                lpb.topMargin = Estilo.dp(this, 2);
+                lpb.bottomMargin = Estilo.dp(this, 6);
+                filas.addView(btnBso, lpb);
                 int nLogros = Logros.desbloqueados(c).size();
                 Button btnLogros = Estilo.boton(this, "🏆  " + Idioma.t(c, "Logros") + " (" + nLogros + " / " + Logros.TODOS.length + ")", false);
                 Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
                 btnLogros.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
                 LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
-                lpl.topMargin = Estilo.dp(this, 6);
+                lpl.topMargin = Estilo.dp(this, 2);
                 lpl.bottomMargin = Estilo.dp(this, 6);
                 filas.addView(btnLogros, lpl);
                 Button btnImportar = Estilo.boton(this, Idioma.t(c, "📁  Importar datos de PC (.zip / carpeta)"), false);
@@ -203,6 +223,12 @@ public final class OpcionesActivity extends Activity {
                 break;
 
             case 1:
+                fila(Idioma.t(c, "Idioma"), Idioma.opciones(c), new PrefValor(c, PrefValor.LANGUAGE));
+                fila(Idioma.t(c, "Contador de FPS"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.FPS_COUNTER));
+                restablecer();
+                break;
+
+            case 2:
                 normalizarConflictoFiltros();
                 fila(Idioma.t(c, "Filtro original del juego"), Idioma.ta(c, "No (HD nativo)", "Sí (Retro 416p)"), new PrefValor(c, PrefValor.NATIVE_FILTER));
                 fila(Idioma.t(c, "↳ Filtro CRT (base)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CRT));
@@ -229,7 +255,7 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
 
-            case 2:
+            case 3:
                 fila(Idioma.t(c, "Controles táctiles"),
                         Idioma.ta(c, "Automático (mando/táctil)", "Siempre visibles", "Desactivados"),
                         new PrefValor(c, PrefValor.TOUCH));
@@ -265,7 +291,7 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
 
-            case 3:
+            case 4:
                 fila(Idioma.t(c, "Salud infinita (Modo Dios)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_GOD));
                 fila(Idioma.t(c, "Munición infinita"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_AMMO));
                 fila(Idioma.t(c, "Reloj congelado (Rango S)"), Idioma.ta(c, "No", "Sí"), new PrefValor(c, PrefValor.CHEAT_TIMER));
@@ -552,6 +578,90 @@ public final class OpcionesActivity extends Activity {
         return t;
     }
 
+    private void abrirSelectorBso() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_BSO);
+        } catch (Exception e) {
+            mostrarAviso("Error: " + e.getMessage());
+        }
+    }
+
+    private String extensionDesdeUri(Uri uri) {
+        String name = "";
+        try (Cursor cur = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cur != null && cur.moveToFirst() && !cur.isNull(0)) {
+                name = cur.getString(0);
+            }
+        } catch (Exception ignored) {}
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".ogg")) return ".ogg";
+        if (lower.endsWith(".wav")) return ".wav";
+        if (lower.endsWith(".m4a")) return ".m4a";
+        if (lower.endsWith(".flac")) return ".flac";
+        String mime = getContentResolver().getType(uri);
+        if (mime != null) {
+            String ml = mime.toLowerCase(Locale.ROOT);
+            if (ml.contains("ogg")) return ".ogg";
+            if (ml.contains("wav")) return ".wav";
+            if (ml.contains("mp4") || ml.contains("m4a") || ml.contains("aac")) return ".m4a";
+            if (ml.contains("flac")) return ".flac";
+        }
+        return ".mp3";
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_BSO || res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            File bsoDir = Ajustes.carpetaBso(this);
+            if (!bsoDir.exists()) bsoDir.mkdirs();
+            File tmp = new File(bsoDir, "bso_tema.tmp");
+            byte[] buf = new byte[32 * 1024];
+            long total = 0L;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(tmp)) {
+                if (in == null) throw new java.io.IOException("No se pudo abrir el audio");
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+            }
+            if (total <= 4096L) {
+                tmp.delete();
+                mostrarAviso("Error: archivo demasiado pequeño");
+                return;
+            }
+            String ext = extensionDesdeUri(uri);
+            MusicaLanzador.parar();
+            File[] prev = bsoDir.listFiles();
+            if (prev != null) {
+                for (File f : prev) {
+                    if (f.isFile() && !f.equals(tmp)) f.delete();
+                }
+            }
+            File dst = new File(bsoDir, "bso_tema" + ext);
+            if (!tmp.renameTo(dst)) {
+                tmp.delete();
+                mostrarAviso("Error: no se pudo guardar bso_tema" + ext);
+                return;
+            }
+            Ajustes.setMusicaLanzador(this, true);
+            MusicaLanzador.recargar(this);
+            refrescarNotaBso();
+            uiHandler.postDelayed(this::refrescarNotaBso, 750L);
+            mostrarAviso(Idioma.t(this, "✓ Música del lanzador actualizada"));
+        } catch (Exception e) {
+            mostrarAviso("Error: " + e.getMessage());
+        }
+    }
+
     private void restablecer() {
         Button b = Estilo.boton(this, Idioma.t(this, "Restablecer esta sección"), false);
         Estilo.foco(b, 8, () -> desplazar.centrarSuave(b));
@@ -559,11 +669,13 @@ public final class OpcionesActivity extends Activity {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {
                 case 0:
-                    e.remove(Ajustes.K_LANGUAGE)
-                     .remove(Ajustes.K_MUSICA)
-                     .remove(Ajustes.K_FPS_COUNTER);
+                    e.remove(Ajustes.K_MUSICA);
                     break;
                 case 1:
+                    e.remove(Ajustes.K_LANGUAGE)
+                     .remove(Ajustes.K_FPS_COUNTER);
+                    break;
+                case 2:
                     e.remove(Ajustes.K_ASPECT)
                      .remove(Ajustes.K_TARGET_FPS)
                      .remove(Ajustes.K_RES_SCALE)
@@ -574,7 +686,7 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_CRT_FILTER)
                      .remove(Ajustes.K_PSX_DITHER);
                     break;
-                case 2:
+                case 3:
                     e.remove(Ajustes.K_TOUCH_MODE)
                      .remove(Ajustes.K_TOUCH_LAYOUT_169)
                      .remove(Ajustes.K_TOUCH_LAYOUT_43)
@@ -582,7 +694,7 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_PAD_LAYOUT)
                      .remove(Ajustes.K_VIBRATE);
                     break;
-                case 3:
+                case 4:
                     e.remove(Ajustes.K_CHEAT_GOD)
                      .remove(Ajustes.K_CHEAT_AMMO)
                      .remove(Ajustes.K_CHEAT_TIMER)

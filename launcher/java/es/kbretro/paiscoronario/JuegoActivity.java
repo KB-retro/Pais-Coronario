@@ -102,7 +102,7 @@ public class JuegoActivity extends UnityPlayerActivity {
     private static final int BIT_DPAD_LEFT = 1 << 14;
     private static final int BIT_DPAD_RIGHT = 1 << 15;
 
-    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Trucos" };
+    private static final String[] SECCIONES = { "Juego", "Sistema", "Imagen", "Controles", "Trucos" };
     private TextView ayudaMenu;
 
     /** Detecta consolas portátiles cuyo motor interno (ERM) suele ser binario on/off (p. ej. RG477M). */
@@ -1084,8 +1084,8 @@ public class JuegoActivity extends UnityPlayerActivity {
         }
 
         boolean es43 = Estilo.esPantallaCuadrada(this);
-        float tabSp = es43 ? 12.2f : 13.0f;
-        int tabPadH = Estilo.dp(this, es43 ? 11 : 15);
+        float tabSp = es43 ? 11.4f : 12.8f;
+        int tabPadH = Estilo.dp(this, es43 ? 8 : 14);
         pestanasMenu.removeAllViews();
         for (int i = 0; i < SECCIONES.length; i++) {
             final int n = i;
@@ -1094,7 +1094,7 @@ public class JuegoActivity extends UnityPlayerActivity {
             t.setPadding(tabPadH, Estilo.dp(this, 7), tabPadH, Estilo.dp(this, 7));
             t.setBackground(Estilo.pestana(this, i == seccionMenu));
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.setMargins(Estilo.dp(this, 3), 0, Estilo.dp(this, 3), 0);
+            tp.setMargins(Estilo.dp(this, 2), 0, Estilo.dp(this, 2), 0);
             t.setOnClickListener(v -> { seccionMenu = n; vistaJuego = 0; filaIndice = 0; pintarSeccionMenu(); });
             pestanasMenu.addView(t, tp);
         }
@@ -1118,22 +1118,6 @@ public class JuegoActivity extends UnityPlayerActivity {
                         filaIndice = 0;
                         pintarSeccionMenu();
                     });
-                    filaOpcion(Idioma.t(this, "Idioma"),
-                            Idioma.opcionesCortas(this),
-                            new Valor() {
-                                public int leer() { return Ajustes.language(JuegoActivity.this); }
-                                public void poner(int v) {
-                                    Ajustes.setLanguage(JuegoActivity.this, v);
-                                    notificarUnity();
-                                    pintarSeccionMenu();
-                                }
-                            });
-                    filaOpcion(Idioma.t(this, "Contador de FPS"),
-                            Idioma.ta(this, "No", "Sí"),
-                            new Valor() {
-                                public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
-                                public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
-                            });
                     int nLogros = Logros.desbloqueados(this).size();
                     botonAccion("🏆  " + Idioma.t(this, "Logros") + " (" + nLogros + " / " + Logros.TODOS.length + ")", false,
                             () -> {
@@ -1149,6 +1133,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                         }
                         Intent i = new Intent(this, LanzadorActivity.class);
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        i.putExtra("desde_juego", true);
                         startActivity(i);
                         finish();
                     });
@@ -1159,7 +1144,26 @@ public class JuegoActivity extends UnityPlayerActivity {
                 }
                 break;
 
-            case 1: // Imagen
+            case 1: // Sistema
+                filaOpcion(Idioma.t(this, "Idioma"),
+                        Idioma.opcionesCortas(this),
+                        new Valor() {
+                            public int leer() { return Ajustes.language(JuegoActivity.this); }
+                            public void poner(int v) {
+                                Ajustes.setLanguage(JuegoActivity.this, v);
+                                notificarUnity();
+                                pintarSeccionMenu();
+                            }
+                        });
+                filaOpcion(Idioma.t(this, "Contador de FPS"),
+                        Idioma.ta(this, "No", "Sí"),
+                        new Valor() {
+                            public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
+                        });
+                break;
+
+            case 2: // Imagen
                 if ((Ajustes.upscaler(this) > 0 || Ajustes.visualFilter(this) > 0) && Ajustes.nativeFilter(this)) {
                     Ajustes.setNativeFilter(this, false);
                 }
@@ -1273,7 +1277,7 @@ public class JuegoActivity extends UnityPlayerActivity {
                         });
                 break;
 
-            case 2: // Controles
+            case 3: // Controles
                 filaOpcion(Idioma.t(this, "Controles táctiles"),
                         Idioma.ta(this, "Auto", "Siempre", "Desactivados"),
                         new Valor() {

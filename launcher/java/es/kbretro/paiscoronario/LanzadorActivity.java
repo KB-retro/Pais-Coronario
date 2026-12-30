@@ -500,8 +500,9 @@ public final class LanzadorActivity extends Activity {
         setContentView(raiz);
         Estilo.pantallaCompleta(this);
 
+        boolean desdeJuego = getIntent().getBooleanExtra("desde_juego", false);
         boolean importarIntent = getIntent().getBooleanExtra("importar_datos", false);
-        int rawIntro = (esArranqueApp && !importarIntent)
+        int rawIntro = (b == null && !desdeJuego && !importarIntent)
                 ? getResources().getIdentifier("intro_productora", "raw", getPackageName())
                 : 0;
         if (rawIntro != 0) {
@@ -576,7 +577,7 @@ public final class LanzadorActivity extends Activity {
                 startActivity(new Intent(this, OpcionesActivity.class));
                 break;
             case 3:
-                startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1));
+                startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, OpcionesActivity.SEC_IMAGEN));
                 break;
             case 4:
                 startActivity(new Intent(this, BackupActivity.class));
@@ -831,7 +832,11 @@ public final class LanzadorActivity extends Activity {
                     })
                     .start();
         }
-        MusicaLanzador.entrar(this);
+        introHandler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed() && !introActiva) {
+                MusicaLanzador.entrar(LanzadorActivity.this);
+            }
+        }, 300L);
         if (fondoVivo != null) fondoVivo.iniciar();
         Estilo.pantallaCompleta(this);
         if (botones[ultimo] != null) botones[ultimo].requestFocus();
