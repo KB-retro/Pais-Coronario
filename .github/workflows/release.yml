@@ -1,0 +1,106 @@
+name: Publish GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "GitHub Actions run ID with the signed APK artifact"
+        required: true
+        type: string
+      tag:
+        description: "Release tag (e.g. v1.0.63)"
+        required: true
+        type: string
+      title:
+        description: "Optional release title"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-release:
+    name: Publish APK to GitHub Releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download signed APK artifact and publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/release_art && mkdir -p /tmp/release_art
+          gh run download "$RUN_ID" -D /tmp/release_art
+          APK_PATH=$(find /tmp/release_art -type f -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: No APK found in artifacts of run $RUN_ID"
+            ls -laR /tmp/release_art
+            exit 1
+          fi
+          export APK_NAME="$(basename "$APK_PATH")"
+          export SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          export SIZE="$(du -h "$APK_PATH" | awk '{print $1}')"
+          REL_TITLE="${TITLE:-Crow Country Android Edition $TAG}"
+
+          python3 - <<'PY'
+          import os, textwrap
+          tag = os.environ["TAG"]
+          apk_name = os.environ["APK_NAME"]
+          sha256 = os.environ["SHA256"]
+          size = os.environ["SIZE"]
+          notes = textwrap.dedent(f"""\
+          # Crow Country Android Edition — {tag}
+
+          Port nativo para **Android (`arm64-v8a`, IL2CPP, OpenGL ES 3)** de *Crow Country* para smartphones y consolas portátiles (Snapdragon, MediaTek/Mali y Tensor).
+
+          > **Requiere tu propia copia legal de PC:** el APK genérico no incluye los medios del juego (las texturas, audios, vídeos y fuentes del OBB se reconstruyen localmente en tu dispositivo desde tu carpeta `Crow Country_Data` o `.zip` de PC).
+
+          ## Características principales
+
+          - **Imagen y formato:** 16:9, 4:3 y pantallas panorámicas (20:9) con detección automática o forzado; filtro original del juego (`CRT` y `Dithering PSX` independientes) + 8 filtros visuales propios (incluyendo **Líneas de escaneo**), escalado de resolución (`0.5x–1.5x`), **FXAA**, **AMD CAS** y **AMD FSR 1.0**.
+          - **Fluidez:** objetivo de **30 / 60 / 120 FPS** con *frame pacing* (Swappy), GC incremental y contador de FPS opcional.
+          - **Menú rápido en partida (`Atrás` / `⚙`):** ajustes en vivo de imagen, controles, trucos, idioma, logros y **guardado / carga rápida por ranuras**, más botón **Continuar** en el lanzador.
+          - **Controles:** mandos físicos (Xbox / Nintendo / PlayStation) con vibración en mando y en el motor interno de consolas portátiles (RG477M, Odin 2, etc.); **dos modos táctiles** (*Crow Country* y *mando Xbox completo*) con cámara táctil por deslizamiento y editor visual de posición, tamaño y reasignación.
+          - **Lanzador propio:** arte panorámico/4:3 con efectos ambientales, vídeo de introducción, música continua por **`AudioTrack` PCM 16-bit** (arreglada en RG477M/MediaTek) con respaldo `MediaPlayer` y selector manual de pista, **10 idiomas** sincronizados con el juego, **15 logros** y **copias de seguridad `.zip`**.
+
+          ## Novedades destacadas
+
+          - Sincronización segura de preferencias entre procesos (`:juego` ↔ lanzador) para no perder cambios al usar el editor táctil desde el menú rápido.
+          - Barra del editor táctil centrada para no tapar los botones superiores, respeto de `Screen.safeArea` en layouts sin modificar/restablecidos y límites de arrastre seguros.
+          - Menú rápido pulido: mantiene Unity pausado al volver del editor táctil, desbloquea las teclas de volumen y añade navegación horizontal por stick/cruceta (`AXIS_X` / `AXIS_HAT_X`).
+          - Combate táctil Xbox refinado (`RB`/`RT` al apuntar, soporte en combate clásico y liberación limpia de `LT`).
+          - Endurecimiento de carreras en música del lanzador e intro, restauraciones de copias más seguras, compatibilidad API 24 en logros y confirmación antes de *Restablecer*.
+
+          ## Instalación rápida
+
+          1. Instala `{apk_name}` (Android 7.0+ / ARM64).
+          2. Abre la app y pulsa **Jugar** (o **Opciones → Juego → Seleccionar carpeta / ZIP del juego**).
+          3. Selecciona tu copia legal de PC (`Crow Country` / `Crow Country_Data` o `.zip`) para generar el `.obb` localmente.
+          4. En partida, pulsa **Atrás** (o el botón táctil de ajustes) para abrir el menú rápido.
+
+          ## Verificación
+
+          - **Archivo:** `{apk_name}` ({size})
+          - **SHA-256:** `{sha256}`
+          """)
+          with open("/tmp/release_notes.md", "w", encoding="utf-8") as f:
+              f.write(notes)
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+            gh release edit "$TAG" --title "$REL_TITLE" --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --target main \
+              --title "$REL_TITLE" \
+              --notes-file /tmp/release_notes.md
+          fi
