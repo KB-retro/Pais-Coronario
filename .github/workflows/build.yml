@@ -203,7 +203,22 @@ jobs:
           APK=$(ls build/Android/*.apk | head -n 1)
           OBB=$(ls build/Android/*.obb | head -n 1)
           pip3 install --quiet --break-system-packages UnityPy numpy
-          python3 scripts/make_generic.py "$APK" "$OBB" "$RUNNER_TEMP/generic.apk" "$RUNNER_TEMP/game_data/Crow Country_Data"
+          for attempt in 1 2 3; do
+            rm -f "$RUNNER_TEMP/generic.apk"
+            set +e
+            python3 scripts/make_generic.py "$APK" "$OBB" "$RUNNER_TEMP/generic.apk" "$RUNNER_TEMP/game_data/Crow Country_Data"
+            rc=$?
+            set -e
+            if [ "$rc" -eq 0 ]; then
+              break
+            fi
+            if [ "$rc" -eq 139 ] && [ "$attempt" -lt 3 ]; then
+              echo "WARNING: make_generic.py hit SIGSEGV (exit 139) on attempt $attempt; retrying..."
+              sleep 2
+              continue
+            fi
+            exit "$rc"
+          done
           rm -f "$OBB"
           mv -f "$RUNNER_TEMP/generic.apk" "$APK"
           rm -rf "$RUNNER_TEMP/game_data"

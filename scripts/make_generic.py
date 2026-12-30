@@ -714,9 +714,28 @@ class Gen:
 
 def check_apk_clean(apk):
     d = tempfile.mkdtemp(prefix="apk_")
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    raw_dir = os.path.join(repo_root, "launcher", "res", "raw")
+    allowed_raw_hashes = set()
+    if os.path.isdir(raw_dir):
+        for fname in os.listdir(raw_dir):
+            if fname.lower().endswith(".mp4"):
+                with open(os.path.join(raw_dir, fname), "rb") as rf:
+                    allowed_raw_hashes.add(hashlib.sha256(rf.read()).hexdigest())
+
     with zipfile.ZipFile(apk) as z:
         all_names = z.namelist()
-        bad_media = [n for n in all_names if n.lower().endswith((".bank", ".mp4", ".avi"))]
+        bad_media = []
+        for n in all_names:
+            nl = n.lower()
+            if not nl.endswith((".bank", ".mp4", ".avi")):
+                continue
+            if n.startswith("res/") and nl.endswith(".mp4") and allowed_raw_hashes:
+                digest = hashlib.sha256(z.read(n)).hexdigest()
+                if digest in allowed_raw_hashes:
+                    log("Vídeo propio del lanzador verificado en APK:", n)
+                    continue
+            bad_media.append(n)
         if bad_media:
             raise RuntimeError("ERROR: la APK base contiene medios con copyright: %r" % bad_media)
         names = [n for n in all_names if n.startswith("assets/bin/Data/") and "/Managed/" not in n]
