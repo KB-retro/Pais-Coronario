@@ -31,7 +31,7 @@ final class Ajustes {
     static final String K_UPSCALER      = "PC_Upscaler";        // 0=Off, 1=FXAA, 2=CAS, 3=FSR1, 4=FXAA+FSR1
     static final String K_RES_SCALE     = "PC_ResScale";        // 0=0.5x, 1=0.75x, 2=1.0x, 3=1.25x, 4=1.5x
     static final String K_SHARPNESS     = "PC_Sharpness";       // 0..3
-    static final String K_VISUAL_FILTER = "PC_VisualFilter";    // 0..7
+    static final String K_VISUAL_FILTER = "PC_VisualFilter";    // 0..8
     static final String K_CHEAT_GOD     = "PC_Cheat_GodMode";   // true/false
     static final String K_CHEAT_AMMO    = "PC_Cheat_InfiniteAmmo"; // true/false
     static final String K_CHEAT_TIMER   = "PC_Cheat_FreezeTimer";  // true/false

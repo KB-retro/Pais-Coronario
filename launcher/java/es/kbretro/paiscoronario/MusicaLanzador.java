@@ -3,11 +3,13 @@ package es.kbretro.paiscoronario;
 import android.app.Activity;
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +36,7 @@ final class MusicaLanzador {
     private static int pantallasAnonimas;
     private static volatile MediaPlayer bso;
     private static volatile String pistaActual;
+    private static volatile long pistaBytes;
     private static volatile String ultimoEstado = "";
     private static volatile Context appContext;
     private static int reintentos;
@@ -78,6 +81,42 @@ final class MusicaLanzador {
         if (!hayPantallaActiva()) {
             UI.removeCallbacks(PARAR_DIFERIDO);
             UI.postDelayed(PARAR_DIFERIDO, 350L);
+        }
+    }
+
+    private static AudioAttributes crearAudioAttributes() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+    }
+
+    private static String infoVolumen(Context c) {
+        if (c == null) return "?/?";
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int vol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                return vol + "/" + max;
+            }
+        } catch (RuntimeException ignored) {}
+        return "?/?";
+    }
+
+    private static void prepararDesdeArchivo(MediaPlayer mp, File pista) throws IOException {
+        mp.setAudioAttributes(crearAudioAttributes());
+        try {
+            mp.setDataSource(pista.getAbsolutePath());
+            mp.prepare();
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("CrowCountry", "BSO path falló (" + pista.getName() + "), probando FD síncrono", e);
+            mp.reset();
+            mp.setAudioAttributes(crearAudioAttributes());
+            try (FileInputStream fis = new FileInputStream(pista)) {
+                mp.setDataSource(fis.getFD());
+                mp.prepare();
+            }
         }
     }
 
@@ -158,6 +197,7 @@ final class MusicaLanzador {
         MediaPlayer mp = bso;
         bso = null;
         pistaActual = null;
+        pistaBytes = 0L;
         if (mp != null) {
             try { mp.setOnErrorListener(null); } catch (RuntimeException ignored) {}
             try { mp.setOnCompletionListener(null); } catch (RuntimeException ignored) {}
@@ -170,21 +210,25 @@ final class MusicaLanzador {
         if (c != null && !Ajustes.musicaLanzador(c)) {
             return "BSO: desactivada";
         }
+        String volInfo = infoVolumen(c);
         MediaPlayer mp = bso;
         if (mp != null) {
             try {
                 if (mp.isPlaying()) {
-                    return "BSO: sonando (" + (pistaActual != null ? pistaActual : "?") + ")";
+                    long kb = Math.max(1L, pistaBytes / 1024L);
+                    return "BSO: sonando (" + (pistaActual != null ? pistaActual : "?")
+                            + " · " + kb + " KB · vol " + volInfo + ")";
                 }
             } catch (IllegalStateException ignored) {}
         }
-        if (c != null && buscarPistas(Ajustes.carpetaBso(c)).isEmpty()) {
+        List<File> pistas = c != null ? buscarPistas(Ajustes.carpetaBso(c)) : new ArrayList<>();
+        if (pistas.isEmpty()) {
             return "BSO: sin pista en almacenamiento (reimporta tu ZIP/carpeta con la banda sonora)";
         }
         if (ultimoEstado != null && !ultimoEstado.isEmpty()) {
-            return ultimoEstado;
+            return ultimoEstado + " · vol " + volInfo;
         }
-        return "BSO: en espera";
+        return "BSO: en espera (" + pistas.size() + " pista(s) · vol " + volInfo + ")";
     }
 
     private static boolean esAudioSoportado(File f) {
@@ -229,6 +273,7 @@ final class MusicaLanzador {
             try {
                 if (!actual.isPlaying()) {
                     actual.start();
+                    actual.setVolume(0.55f, 0.55f);
                     UI.removeCallbacks(VERIFICAR_REPRODUCCION);
                     UI.postDelayed(VERIFICAR_REPRODUCCION, RETARDO_VERIFICACION_MS);
                 }
@@ -250,10 +295,6 @@ final class MusicaLanzador {
             MediaPlayer mp = null;
             try {
                 mp = new MediaPlayer();
-                mp.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build());
                 final MediaPlayer refMp = mp;
                 mp.setOnCompletionListener(player -> {
                     if (player == bso && hayPantallaActiva() && Ajustes.musicaLanzador(app)) {
@@ -276,13 +317,15 @@ final class MusicaLanzador {
                     }
                     return true;
                 });
-                mp.setDataSource(pista.getAbsolutePath());
+                // Orden seguro para MediaTek/NuPlayer (Android 14): prepare() síncrono ANTES de setLooping/setVolume
+                prepararDesdeArchivo(mp, pista);
                 mp.setLooping(true);
                 mp.setVolume(0.55f, 0.55f);
-                mp.prepare();
                 mp.start();
+                mp.setVolume(0.55f, 0.55f);
                 bso = mp;
                 pistaActual = pista.getName();
+                pistaBytes = pista.length();
                 reintentos = 0;
                 ultimoEstado = "BSO: sonando (" + pistaActual + ")";
                 UI.removeCallbacks(VERIFICAR_REPRODUCCION);

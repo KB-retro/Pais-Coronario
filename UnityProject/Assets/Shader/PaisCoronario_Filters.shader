@@ -1,4 +1,4 @@
-// PaisCoronario - Multi-mode Image Filters (PSX Dither, CRT Trinitron, VHS 1990, Cine Survival, Noir, Night Vision, Vivid)
+// PaisCoronario - Multi-mode Image Filters (PSX Dither, CRT Trinitron, VHS 1990, Cine Survival, Noir, Night Vision, Vivid, Scanlines)
 Shader "Hidden/PaisCoronario/Filters"
 {
     Properties
@@ -143,6 +143,15 @@ Shader "Hidden/PaisCoronario/Filters"
                     float boost = 1.0 + (1.0 - sat) * 0.42;
                     col = lerp(float3(l, l, l), col, boost);
                     col = saturate((col - 0.5) * 1.08 + 0.5);
+                }
+                else if (_FilterMode == 8)
+                {
+                    // Líneas de escaneo: scanlines limpias alineadas a píxeles (sin moiré ni aberración CRT)
+                    float pitch = max(2.0, round(_MainTex_TexelSize.w / 270.0));
+                    float phase = frac(px.y / pitch);
+                    float wave = 0.5 - 0.5 * cos(phase * 6.2831853);
+                    float scanMask = lerp(0.70, 1.08, wave);
+                    col *= scanMask;
                 }
 
                 // Legacy/Independent toggles from Opciones -> Imagen when FilterMode == 0

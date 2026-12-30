@@ -1114,6 +1114,12 @@ public class JuegoActivity extends UnityPlayerActivity {
                         filaIndice = 0;
                         pintarSeccionMenu();
                     });
+                    filaOpcion("Contador de FPS",
+                            new String[] { "No", "Sí" },
+                            new Valor() {
+                                public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
+                                public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
+                            });
                     int nLogros = Logros.desbloqueados(this).size();
                     botonAccion("🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false,
                             () -> {
@@ -1143,36 +1149,60 @@ public class JuegoActivity extends UnityPlayerActivity {
                 if ((Ajustes.upscaler(this) > 0 || Ajustes.visualFilter(this) > 0) && Ajustes.nativeFilter(this)) {
                     Ajustes.setNativeFilter(this, false);
                 }
-                filaOpcion("Relación de aspecto",
-                        new String[] { "Auto", "16:9", "4:3" },
+                filaOpcion("Filtro original del juego",
+                        new String[] { "No (HD)", "Sí (Retro)" },
                         new Valor() {
-                            public int leer() { return Math.max(0, Math.min(2, Ajustes.aspectMode(JuegoActivity.this))); }
-                            public void poner(int v) { Ajustes.setAspectMode(JuegoActivity.this, v); notificarUnity(); }
-                        });
-                filaOpcion("Frecuencia objetivo",
-                        new String[] { "30 FPS", "60 FPS", "120 FPS" },
-                        new Valor() {
-                            public int leer() {
-                                int cur = Ajustes.targetFps(JuegoActivity.this);
-                                return cur == 30 ? 0 : (cur == 120 ? 2 : 1);
-                            }
+                            public int leer() { return Ajustes.nativeFilter(JuegoActivity.this) ? 1 : 0; }
                             public void poner(int v) {
-                                int[] vals = { 30, 60, 120 };
-                                Ajustes.setTargetFps(JuegoActivity.this, vals[v]);
+                                boolean activar = (v == 1);
+                                Ajustes.setNativeFilter(JuegoActivity.this, activar);
+                                if (activar && (Ajustes.upscaler(JuegoActivity.this) > 0 || Ajustes.visualFilter(JuegoActivity.this) > 0)) {
+                                    Ajustes.setUpscaler(JuegoActivity.this, 0);
+                                    Ajustes.setVisualFilter(JuegoActivity.this, 0);
+                                    repintarFilasMenu();
+                                    mostrarAvisoMenu("⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original.");
+                                }
                                 notificarUnity();
                             }
                         });
-                filaOpcion("Contador de FPS",
+                filaOpcion("↳ Filtro CRT (base)",
                         new String[] { "No", "Sí" },
                         new Valor() {
-                            public int leer() { return Ajustes.fpsCounter(JuegoActivity.this) ? 1 : 0; }
-                            public void poner(int v) { Ajustes.setFpsCounter(JuegoActivity.this, v == 1); notificarUnity(); }
+                            public int leer() { return Ajustes.crtFilter(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) {
+                                Ajustes.setCrtFilter(JuegoActivity.this, v == 1);
+                                if (!Ajustes.nativeFilter(JuegoActivity.this)) {
+                                    mostrarAvisoMenu("ℹ Solo actúa con «Filtro original del juego» activado.");
+                                }
+                                notificarUnity();
+                            }
                         });
-                filaOpcion("Escala de resolución",
-                        new String[] { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x" },
+                filaOpcion("↳ Dithering PSX (base)",
+                        new String[] { "No", "Sí" },
                         new Valor() {
-                            public int leer() { return Math.max(0, Math.min(4, Ajustes.resScale(JuegoActivity.this))); }
-                            public void poner(int v) { Ajustes.setResScale(JuegoActivity.this, v); notificarUnity(); }
+                            public int leer() { return Ajustes.psxDither(JuegoActivity.this) ? 1 : 0; }
+                            public void poner(int v) {
+                                Ajustes.setPsxDither(JuegoActivity.this, v == 1);
+                                if (!Ajustes.nativeFilter(JuegoActivity.this)) {
+                                    mostrarAvisoMenu("ℹ Solo actúa con «Filtro original del juego» activado.");
+                                }
+                                notificarUnity();
+                            }
+                        });
+                notaMenu("⚠ Los 2 subfiltros dependen del filtro original; incompatible con filtro visual y FSR/FXAA/CAS.");
+                filaOpcion("Filtro visual",
+                        new String[] { "Original", "PSX Retro", "CRT Trinitron", "VHS 1990", "Cine Survival", "Noir", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo" },
+                        new Valor() {
+                            public int leer() { return Math.max(0, Math.min(8, Ajustes.visualFilter(JuegoActivity.this))); }
+                            public void poner(int v) {
+                                Ajustes.setVisualFilter(JuegoActivity.this, v);
+                                if (v > 0 && Ajustes.nativeFilter(JuegoActivity.this)) {
+                                    Ajustes.setNativeFilter(JuegoActivity.this, false);
+                                    repintarFilasMenu();
+                                    mostrarAvisoMenu("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con filtros visuales.");
+                                }
+                                notificarUnity();
+                            }
                         });
                 filaOpcion("Antialiasing / FSR",
                         new String[] { "Off", "FXAA", "AMD CAS", "AMD FSR 1.0", "FXAA + FSR 1.0" },
@@ -1202,48 +1232,30 @@ public class JuegoActivity extends UnityPlayerActivity {
                                 notificarUnity();
                             }
                         });
-                filaOpcion("Filtro visual",
-                        new String[] { "Original", "PSX Retro", "CRT Trinitron", "VHS 1990", "Cine Survival", "Noir", "Visión Nocturna", "Colores Vivos" },
+                filaOpcion("Escala de resolución",
+                        new String[] { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x" },
                         new Valor() {
-                            public int leer() { return Math.max(0, Math.min(7, Ajustes.visualFilter(JuegoActivity.this))); }
+                            public int leer() { return Math.max(0, Math.min(4, Ajustes.resScale(JuegoActivity.this))); }
+                            public void poner(int v) { Ajustes.setResScale(JuegoActivity.this, v); notificarUnity(); }
+                        });
+                filaOpcion("Relación de aspecto",
+                        new String[] { "Auto", "16:9", "4:3" },
+                        new Valor() {
+                            public int leer() { return Math.max(0, Math.min(2, Ajustes.aspectMode(JuegoActivity.this))); }
+                            public void poner(int v) { Ajustes.setAspectMode(JuegoActivity.this, v); notificarUnity(); }
+                        });
+                filaOpcion("Frecuencia objetivo",
+                        new String[] { "30 FPS", "60 FPS", "120 FPS" },
+                        new Valor() {
+                            public int leer() {
+                                int cur = Ajustes.targetFps(JuegoActivity.this);
+                                return cur == 30 ? 0 : (cur == 120 ? 2 : 1);
+                            }
                             public void poner(int v) {
-                                Ajustes.setVisualFilter(JuegoActivity.this, v);
-                                if (v > 0 && Ajustes.nativeFilter(JuegoActivity.this)) {
-                                    Ajustes.setNativeFilter(JuegoActivity.this, false);
-                                    repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado «Filtro original del juego».\nNo se pueden usar a la vez con filtros visuales.");
-                                }
+                                int[] vals = { 30, 60, 120 };
+                                Ajustes.setTargetFps(JuegoActivity.this, vals[v]);
                                 notificarUnity();
                             }
-                        });
-                filaOpcion("Filtro original del juego",
-                        new String[] { "No (HD)", "Sí (Retro)" },
-                        new Valor() {
-                            public int leer() { return Ajustes.nativeFilter(JuegoActivity.this) ? 1 : 0; }
-                            public void poner(int v) {
-                                boolean activar = (v == 1);
-                                Ajustes.setNativeFilter(JuegoActivity.this, activar);
-                                if (activar && (Ajustes.upscaler(JuegoActivity.this) > 0 || Ajustes.visualFilter(JuegoActivity.this) > 0)) {
-                                    Ajustes.setUpscaler(JuegoActivity.this, 0);
-                                    Ajustes.setVisualFilter(JuegoActivity.this, 0);
-                                    repintarFilasMenu();
-                                    mostrarAvisoMenu("⚠ Se ha desactivado la mejora de nitidez / filtro visual.\nNo se pueden usar a la vez con el filtro original.");
-                                }
-                                notificarUnity();
-                            }
-                        });
-                notaMenu("⚠ Filtro original incompatible con FSR/FXAA/CAS y filtros visuales.");
-                filaOpcion("Filtro CRT (base)",
-                        new String[] { "No", "Sí" },
-                        new Valor() {
-                            public int leer() { return Ajustes.crtFilter(JuegoActivity.this) ? 1 : 0; }
-                            public void poner(int v) { Ajustes.setCrtFilter(JuegoActivity.this, v == 1); notificarUnity(); }
-                        });
-                filaOpcion("Dithering PSX (base)",
-                        new String[] { "No", "Sí" },
-                        new Valor() {
-                            public int leer() { return Ajustes.psxDither(JuegoActivity.this) ? 1 : 0; }
-                            public void poner(int v) { Ajustes.setPsxDither(JuegoActivity.this, v == 1); notificarUnity(); }
                         });
                 break;
 

@@ -7,7 +7,7 @@ namespace PaisCoronario.AndroidPort
     /// - Escala de resolución (0.5x .. 1.5x)
     /// - FXAA 3.11-style
     /// - AMD CAS / AMD FSR 1.0 (EASU + RCAS)
-    /// - Filtros visuales (PSX Dither, CRT Trinitron, VHS 1990, Cine Survival, Noir, Visión Nocturna, Colores Vivos)
+    /// - Filtros visuales (PSX Dither, CRT Trinitron, VHS 1990, Cine Survival, Noir, Visión Nocturna, Colores Vivos, Líneas de escaneo)
     /// </summary>
     public class PaisCoronarioPostFX : MonoBehaviour
     {
@@ -17,7 +17,7 @@ namespace PaisCoronario.AndroidPort
         private int _upscaler;      // 0=Off, 1=FXAA, 2=CAS, 3=FSR1, 4=FXAA+FSR1
         private int _resScaleIdx;   // 0=0.5x, 1=0.75x, 2=1.0x, 3=1.25x, 4=1.5x
         private int _sharpIdx;      // 0=0.2, 1=0.5, 2=0.8, 3=1.0
-        private int _filterMode;    // 0..7
+        private int _filterMode;    // 0..8
         private bool _crtFilter;
         private bool _psxDither;
 
@@ -37,7 +37,7 @@ namespace PaisCoronario.AndroidPort
             _upscaler = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_Upscaler", 0), 0, 4);
             _resScaleIdx = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_ResScale", 2), 0, 4);
             _sharpIdx = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_Sharpness", 1), 0, 3);
-            _filterMode = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_VisualFilter", 0), 0, 7);
+            _filterMode = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_VisualFilter", 0), 0, 8);
             _crtFilter = AndroidPortBootstrap.ReadLauncherBool("PC_CrtFilter", true);
             _psxDither = AndroidPortBootstrap.ReadLauncherBool("PC_PsxDither", true);
         }

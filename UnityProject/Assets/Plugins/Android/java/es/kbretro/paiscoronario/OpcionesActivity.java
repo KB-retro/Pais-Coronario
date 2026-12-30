@@ -28,6 +28,7 @@ public final class OpcionesActivity extends Activity {
     private LinearLayout pestanas, filas;
     private Estilo.SmoothScrollView desplazar;
     private TextView aviso;
+    private TextView notaBso;
     private ImageView fondo;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable ocultarAviso = () -> {
@@ -37,6 +38,12 @@ public final class OpcionesActivity extends Activity {
         }
     };
 
+    private void refrescarNotaBso() {
+        if (notaBso != null) {
+            notaBso.setText(MusicaLanzador.estado(this));
+        }
+    }
+
     private interface Valor {
         int leer();
         void poner(int v);
@@ -45,6 +52,7 @@ public final class OpcionesActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         seccion = getIntent().getIntExtra(SECCION, 0);
 
         FrameLayout raiz = new FrameLayout(this);
@@ -139,6 +147,7 @@ public final class OpcionesActivity extends Activity {
     private void mostrar() {
         uiHandler.removeCallbacks(ocultarAviso);
         if (aviso != null) aviso.setVisibility(View.GONE);
+        notaBso = null;
         if (desplazar != null) {
             desplazar.cancelarAnim();
             desplazar.scrollTo(0, 0);
@@ -164,7 +173,8 @@ public final class OpcionesActivity extends Activity {
         switch (seccion) {
             case 0:
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.MUSICA));
-                nota(MusicaLanzador.estado(c));
+                notaBso = nota(MusicaLanzador.estado(c));
+                fila("Contador de FPS", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.FPS_COUNTER));
                 int nLogros = Logros.desbloqueados(c).size();
                 Button btnLogros = Estilo.boton(this, "🏆  Logros (" + nLogros + " / " + Logros.TODOS.length + ")", false);
                 Estilo.foco(btnLogros, 8, () -> desplazar.centrarSuave(btnLogros));
@@ -188,29 +198,28 @@ public final class OpcionesActivity extends Activity {
 
             case 1:
                 normalizarConflictoFiltros();
-                fila("Relación de aspecto",
-                        new String[] { "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3" },
-                        new PrefValor(c, PrefValor.ASPECT));
-                fila("Frecuencia objetivo",
-                        new String[] { "30 FPS", "60 FPS", "120 FPS" },
-                        new PrefValor(c, PrefValor.FPS));
-                fila("Contador de FPS", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.FPS_COUNTER));
-                fila("Escala de resolución",
-                        new String[] { "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)" },
-                        new PrefValor(c, PrefValor.RES_SCALE));
+                fila("Filtro original del juego", new String[] { "No (HD nativo)", "Sí (Retro 416p)" }, new PrefValor(c, PrefValor.NATIVE_FILTER));
+                fila("↳ Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
+                fila("↳ Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
+                nota("⚠ El filtro original y sus 2 subfiltros solo actúan en modo Retro y son incompatibles con nuestro filtro visual y FSR/FXAA/CAS.");
+                fila("Filtro visual",
+                        new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos", "Líneas de escaneo" },
+                        new PrefValor(c, PrefValor.VISUAL_FILTER));
                 fila("Antialiasing / Reescalado",
                         new String[] { "Desactivado", "FXAA", "AMD CAS (Nitidez)", "AMD FSR 1.0", "FXAA + AMD FSR 1.0" },
                         new PrefValor(c, PrefValor.UPSCALER));
                 fila("Nitidez FSR / CAS",
                         new String[] { "Suave", "Media", "Alta", "Máxima" },
                         new PrefValor(c, PrefValor.SHARPNESS));
-                fila("Filtro visual",
-                        new String[] { "Original", "PSX Retro (Dither)", "CRT Trinitron", "VHS Terror 1990", "Cine Survival", "Noir (B/N)", "Visión Nocturna", "Colores Vivos" },
-                        new PrefValor(c, PrefValor.VISUAL_FILTER));
-                fila("Filtro original del juego", new String[] { "No (HD nativo)", "Sí (Retro 416p)" }, new PrefValor(c, PrefValor.NATIVE_FILTER));
-                nota("⚠ El filtro original no puede combinarse con nitidez FSR/FXAA/CAS ni con los filtros visuales.");
-                fila("Filtro CRT (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.CRT));
-                fila("Dithering PSX (base)", new String[] { "No", "Sí" }, new PrefValor(c, PrefValor.DITHER));
+                fila("Escala de resolución",
+                        new String[] { "0.5x (Rápido)", "0.75x (Equilibrado)", "1.0x (Nativa)", "1.25x (Nítido)", "1.5x (Ultra)" },
+                        new PrefValor(c, PrefValor.RES_SCALE));
+                fila("Relación de aspecto",
+                        new String[] { "Auto (16:9 / 4:3)", "Forzar 16:9", "Forzar 4:3" },
+                        new PrefValor(c, PrefValor.ASPECT));
+                fila("Frecuencia objetivo",
+                        new String[] { "30 FPS", "60 FPS", "120 FPS" },
+                        new PrefValor(c, PrefValor.FPS));
                 restablecer();
                 break;
 
@@ -379,7 +388,7 @@ public final class OpcionesActivity extends Activity {
                 case UPSCALER: return Math.max(0, Math.min(4, Ajustes.upscaler(c)));
                 case RES_SCALE: return Math.max(0, Math.min(4, Ajustes.resScale(c)));
                 case SHARPNESS: return Math.max(0, Math.min(3, Ajustes.sharpness(c)));
-                case VISUAL_FILTER: return Math.max(0, Math.min(7, Ajustes.visualFilter(c)));
+                case VISUAL_FILTER: return Math.max(0, Math.min(8, Ajustes.visualFilter(c)));
                 case CHEAT_GOD: return Ajustes.cheatGod(c) ? 1 : 0;
                 case CHEAT_AMMO: return Ajustes.cheatAmmo(c) ? 1 : 0;
                 case CHEAT_TIMER: return Ajustes.cheatTimer(c) ? 1 : 0;
@@ -398,6 +407,8 @@ public final class OpcionesActivity extends Activity {
                 case MUSICA:
                     Ajustes.setMusicaLanzador(c, v == 1);
                     MusicaLanzador.actualizar(c);
+                    refrescarNotaBso();
+                    uiHandler.postDelayed(OpcionesActivity.this::refrescarNotaBso, 750L);
                     break;
                 case ASPECT:
                     Ajustes.setAspectMode(c, v);
@@ -425,9 +436,15 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case CRT:
                     Ajustes.setCrtFilter(c, v == 1);
+                    if (!Ajustes.nativeFilter(c)) {
+                        mostrarAviso("ℹ Este subfiltro solo actúa con «Filtro original del juego» activado.");
+                    }
                     break;
                 case DITHER:
                     Ajustes.setPsxDither(c, v == 1);
+                    if (!Ajustes.nativeFilter(c)) {
+                        mostrarAviso("ℹ Este subfiltro solo actúa con «Filtro original del juego» activado.");
+                    }
                     break;
                 case TOUCH:
                     Ajustes.setTouchMode(c, v);
@@ -518,10 +535,11 @@ public final class OpcionesActivity extends Activity {
         ((Runnable) o[2]).run();
     }
 
-    private void nota(String texto) {
+    private TextView nota(String texto) {
         TextView t = Estilo.texto(this, texto, 12.2f, Estilo.TENUE, false);
         t.setPadding(Estilo.dp(this, 18), Estilo.dp(this, 2), Estilo.dp(this, 18), Estilo.dp(this, 7));
         filas.addView(t);
+        return t;
     }
 
     private void restablecer() {
@@ -531,12 +549,12 @@ public final class OpcionesActivity extends Activity {
             SharedPreferences.Editor e = Ajustes.prefs(this).edit();
             switch (seccion) {
                 case 0:
-                    e.remove(Ajustes.K_MUSICA);
+                    e.remove(Ajustes.K_MUSICA)
+                     .remove(Ajustes.K_FPS_COUNTER);
                     break;
                 case 1:
                     e.remove(Ajustes.K_ASPECT)
                      .remove(Ajustes.K_TARGET_FPS)
-                     .remove(Ajustes.K_FPS_COUNTER)
                      .remove(Ajustes.K_RES_SCALE)
                      .remove(Ajustes.K_UPSCALER)
                      .remove(Ajustes.K_SHARPNESS)

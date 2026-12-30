@@ -361,6 +361,7 @@ public final class LanzadorActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         if (getIntent().getBooleanExtra("salir_app", false)) {
             finishAndRemoveTask();
             return;
