@@ -471,6 +471,50 @@ final class Idioma {
                 "버튼을 원하는 위치로 드래그  ·  저장 모드: ",
                 "拖动按钮调整位置  ·  保存为 ",
                 "拖動按鍵調整位置  ·  儲存為 ");
+        p("Estilo de controles táctiles",
+                "Touch button style",
+                "Style des boutons tactiles",
+                "Touch-Tastenstil",
+                "Estilo dos botões táteis",
+                "Stile pulsanti touch",
+                "タッチボタンのデザイン",
+                "터치 버튼 스타일",
+                "触控按键样式",
+                "觸控按鍵樣式");
+        p("Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country", "Crow Country");
+        p("Estilo: Crow", "Style: Crow", "Style : Crow", "Stil: Crow", "Estilo: Crow", "Stile: Crow", "外観: Crow", "스타일: Crow", "样式: Crow", "樣式: Crow");
+        p("Estilo: Xbox", "Style: Xbox", "Style : Xbox", "Stil: Xbox", "Estilo: Xbox", "Stile: Xbox", "外観: Xbox", "스타일: Xbox", "样式: Xbox", "樣式: Xbox");
+        p("Reasignar botón", "Reassign button", "Réassigner le bouton", "Taste neu belegen", "Reatribuir botão", "Riassegna pulsante", "ボタン割り当て変更", "버튼 재지정", "重新映射按键", "重新映射按鍵");
+        p("Usar / Interactuar", "Use / Interact", "Utiliser / Interagir", "Benutzen / Interagieren", "Usar / Interagir", "Usa / Interagisci", "調べる / 使う", "사용 / 상호작용", "使用 / 交互", "使用 / 互動");
+        p("Correr / Cancelar", "Run / Cancel", "Courir / Annuler", "Rennen / Abbrechen", "Correr / Cancelar", "Corri / Annulla", "走る / キャンセル", "달리기 / 취소", "奔跑 / 取消", "奔跑 / 取消");
+        p("Apuntar", "Aim", "Viser", "Zielen", "Mirar", "Mira", "構える", "조준", "瞄准", "瞄準");
+        p("Disparar", "Shoot", "Tirer", "Schießen", "Atirar", "Spara", "撃つ", "발사", "射击", "射擊");
+        p("Recargar", "Reload", "Recharger", "Nachladen", "Recarregar", "Ricarica", "リロード", "재장전", "装弹", "裝彈");
+        p("Linterna", "Flashlight", "Lampe torche", "Taschenlampe", "Lanterna", "Torcia", "ライト", "손전등", "手电筒", "手電筒");
+        p("Mapa", "Map", "Carte", "Karte", "Mapa", "Mappa", "マップ", "지도", "地图", "地圖");
+        p("Inventario", "Inventory", "Inventaire", "Inventar", "Inventário", "Inventario", "アイテム", "인벤토리", "物品栏", "物品欄");
+        p("Pausa", "Pause", "Pause", "Pause", "Pausa", "Pausa", "ポーズ", "일시정지", "暂停", "暫停");
+        p("Arrastra para mover · Toca un botón para reasignar · ",
+                "Drag to move · Tap a button to remap · ",
+                "Glissez pour déplacer · Touchez pour réassigner · ",
+                "Ziehen zum Verschieben · Tippen zum Belegen · ",
+                "Arraste para mover · Toque para reatribuir · ",
+                "Trascina per spostare · Tocca per riassegnare · ",
+                "ドラッグで移動 · タップで割当変更 · ",
+                "드래그하여 이동 · 탭하여 재지정 · ",
+                "拖动移动 · 点击按键重新映射 · ",
+                "拖動移動 · 點擊按鍵重新映射 · ");
+        p("Controles táctiles guardados",
+                "Touch controls saved",
+                "Contrôles tactiles enregistrés",
+                "Touch-Steuerung gespeichert",
+                "Controles táteis salvos",
+                "Controlli touch salvati",
+                "タッチ操作を保存しました",
+                "터치 컨트롤 저장됨",
+                "触控按键已保存",
+                "觸控按鍵已儲存");
+        p("Intercambiado:", "Swapped:", "Échangé :", "Getauscht:", "Trocado:", "Scambiato:", "入れ替え:", "교체됨:", "已交换:", "已交換:");
 
         // Estado BSO
         p("BSO: desactivada", "BGM: off", "Musique : off", "Musik: aus", "Música: desativada", "Musica: off", "BGM: オフ", "배경음: 끄기", "背景音乐：关", "背景音樂：關");

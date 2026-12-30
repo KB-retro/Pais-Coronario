@@ -584,6 +584,7 @@ public class JuegoActivity extends UnityPlayerActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_EDIT_TOUCH) {
             notificarUnity();
+            if (menuAbierto) pintarSeccionMenu();
             Estilo.pantallaCompleta(this);
         }
     }
@@ -1316,6 +1317,15 @@ public class JuegoActivity extends UnityPlayerActivity {
                             public void poner(int v) {
                                 Ajustes.setTouchMode(JuegoActivity.this, v);
                                 actualizarBtnVolverMenu();
+                                notificarUnity();
+                            }
+                        });
+                filaOpcion(Idioma.t(this, "Estilo de controles táctiles"),
+                        Idioma.ta(this, "Crow Country", "Xbox"),
+                        new Valor() {
+                            public int leer() { return Ajustes.touchStyle(JuegoActivity.this); }
+                            public void poner(int v) {
+                                Ajustes.setTouchStyle(JuegoActivity.this, v);
                                 notificarUnity();
                             }
                         });

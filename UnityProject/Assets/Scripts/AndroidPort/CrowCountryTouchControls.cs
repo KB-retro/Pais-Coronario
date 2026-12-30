@@ -212,7 +212,10 @@ namespace PaisCoronario.AndroidPort
         private struct TouchBtn
         {
             public string Id;
+            public string AssignedKey;
             public string Label;
+            public string XboxLabel;
+            public Color XboxColor;
             public int ActionId;
             public int SecondaryActionId;
             public Vector2 NormPos;
@@ -230,9 +233,10 @@ namespace PaisCoronario.AndroidPort
         }
 
         private TouchBtn[] _buttons;
-        private Vector2 _stickNormPos = new Vector2(0.135f, 0.725f);
-        private float _stickRadiusFrac = 0.130f;
+        private Vector2 _stickNormPos = new Vector2(0.135f, 0.745f);
+        private float _stickRadiusFrac = 0.125f;
         private float _touchScale = 1.0f;
+        private int _touchStyle; // 0 = Crow Country, 1 = Xbox
         private int _lastLayoutW = -1;
         private int _lastLayoutH = -1;
         private int _lastSceneHandle = -1;
@@ -249,8 +253,15 @@ namespace PaisCoronario.AndroidPort
         private Texture2D _ammoReloadTex;
         private Texture2D _shootTex;
         private Texture2D _lanternTex;
+        private Texture2D _xboxCircleBgTex;
+        private Texture2D _xboxCircleRingTex;
+        private Texture2D _xboxPillBgTex;
+        private Texture2D _xboxStickBaseTex;
+        private Texture2D _xboxStickKnobTex;
         private bool _iconsLoaded;
         private GUIStyle _labelStyle;
+        private GUIStyle _xboxLabelStyle;
+        private GUIStyle _xboxPillLabelStyle;
 
         // Rewired reflection bridge (works cleanly even in Boot-only UnityProject without Rewired_Core.dll)
         private Type _reInputType;
@@ -325,6 +336,11 @@ namespace PaisCoronario.AndroidPort
             DestroyTex(ref _ammoReloadTex);
             DestroyTex(ref _shootTex);
             DestroyTex(ref _lanternTex);
+            DestroyTex(ref _xboxCircleBgTex);
+            DestroyTex(ref _xboxCircleRingTex);
+            DestroyTex(ref _xboxPillBgTex);
+            DestroyTex(ref _xboxStickBaseTex);
+            DestroyTex(ref _xboxStickKnobTex);
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_clsGlobalRef != IntPtr.Zero)
             {
@@ -352,7 +368,7 @@ namespace PaisCoronario.AndroidPort
         public void RefreshPrefs()
         {
             _mode = (TouchVisibilityMode)AndroidPortBootstrap.ReadLauncherInt("PC_TouchMode", PlayerPrefs.GetInt("PC_TouchMode", 0));
-            _lastLayoutW = -1; // Force reload of custom positions & scale from prefs
+            _lastLayoutW = -1; // Force reload of custom positions, scale, style & button map from prefs
             RefreshGamepadPresence();
             if (_mode == TouchVisibilityMode.Always) _touchVisible = true;
             else if (_mode == TouchVisibilityMode.Off && _hasPhysicalGamepad) _touchVisible = false;
@@ -363,30 +379,131 @@ namespace PaisCoronario.AndroidPort
         private void InitButtons()
         {
             // 10 hitbox entries (9 visible controls):
-            //   0 interact    = pad_interact    -> Right Button (4)  CONFIRM/INTERACT/USE
-            //   1 run         = pad_run         -> Down Button (2)   CANCEL/HOLD TO RUN/QUICK TURN
-            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (tap toggle)
-            //   3 shoot       = pad_reload      -> Combat Shoot (20) REVOLVER (side-by-side next to Aim)
-            //   4 reload      = pad_ammo_reload -> Combat Reload (22) BULLETS+ARROWS
-            //   5 lantern     = pad_lantern     -> Left Button (3)   FLASHLIGHT/GRENADE
+            //   0 interact    = pad_interact    -> Right Button (4)  CONFIRM/INTERACT/USE   [Xbox A]
+            //   1 run         = pad_run         -> Down Button (2)   CANCEL/HOLD TO RUN     [Xbox B]
+            //   2 aim         = pad_shoot       -> Combat Raise (21) RED CROSSHAIR (toggle) [Xbox LT]
+            //   3 shoot       = pad_reload      -> Combat Shoot (20) REVOLVER               [Xbox RT]
+            //   4 reload      = pad_ammo_reload -> Combat Reload (22) BULLETS+ARROWS        [Xbox X]
+            //   5 lantern     = pad_lantern     -> Left Button (3)   FLASHLIGHT/GRENADE     [Xbox Y]
             //   6 map         = pad_map_inv[L]  -> Middle Button (6) MAP
             //   7 inv         = pad_map_inv[R]  -> L Button (8)      INVENTORY/SWITCH WEAPON
             //   8 pause       = pad_pause[L]    -> Start Button (5)  PAUSE
             //   9 menu        = pad_pause[R]    -> Quick Menu overlay
             _buttons = new TouchBtn[]
             {
-                new TouchBtn { Id = "interact",   Label = "ACT",  ActionId = 4,  SecondaryActionId = -1, IconName = "pad_interact",    HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "run",        Label = "RUN",  ActionId = 2,  SecondaryActionId = -1, IconName = "pad_run",         HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "aim",        Label = "AIM",  ActionId = 21, SecondaryActionId = -1, IconName = "pad_shoot",       HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "shoot",      Label = "FIRE", ActionId = 20, SecondaryActionId = -1, IconName = "pad_reload",      HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "reload",     Label = "REL",  ActionId = 22, SecondaryActionId = -1, IconName = "pad_ammo_reload", HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "lantern",    Label = "LUZ",  ActionId = 3,  SecondaryActionId = -1, IconName = "pad_lantern",     HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
-                new TouchBtn { Id = "map_inv",    Label = "MAP",  ActionId = 6,  SecondaryActionId = -1, IconName = "pad_map_inv",     HideIfIcon = true, PlateHalf = 0,  FingerId = -1 },
-                new TouchBtn { Id = "map_inv",    Label = "INV",  ActionId = 8,  SecondaryActionId = -1, IconName = "pad_map_inv",     HideIfIcon = true, PlateHalf = 1,  FingerId = -1 },
-                new TouchBtn { Id = "pause_menu", Label = "PAU",  ActionId = 5,  SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 0,  FingerId = -1 },
-                new TouchBtn { Id = "pause_menu", Label = "MENU", ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
+                new TouchBtn { Id = "interact",   AssignedKey = "interact", Label = "ACT",  XboxLabel = "A",     XboxColor = new Color(0.30f, 0.85f, 0.39f, 1f), ActionId = 4,  SecondaryActionId = -1, IconName = "pad_interact",    HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "run",        AssignedKey = "run",      Label = "RUN",  XboxLabel = "B",     XboxColor = new Color(0.90f, 0.27f, 0.27f, 1f), ActionId = 2,  SecondaryActionId = -1, IconName = "pad_run",         HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "aim",        AssignedKey = "aim",      Label = "AIM",  XboxLabel = "LT",    XboxColor = new Color(0.81f, 0.84f, 0.88f, 1f), ActionId = 21, SecondaryActionId = -1, IconName = "pad_shoot",       HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "shoot",      AssignedKey = "shoot",    Label = "FIRE", XboxLabel = "RT",    XboxColor = new Color(0.91f, 0.35f, 0.31f, 1f), ActionId = 20, SecondaryActionId = -1, IconName = "pad_reload",      HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "reload",     AssignedKey = "reload",   Label = "REL",  XboxLabel = "X",     XboxColor = new Color(0.23f, 0.62f, 1.00f, 1f), ActionId = 22, SecondaryActionId = -1, IconName = "pad_ammo_reload", HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "lantern",    AssignedKey = "lantern",  Label = "LUZ",  XboxLabel = "Y",     XboxColor = new Color(0.96f, 0.77f, 0.22f, 1f), ActionId = 3,  SecondaryActionId = -1, IconName = "pad_lantern",     HideIfIcon = true, PlateHalf = -1, FingerId = -1 },
+                new TouchBtn { Id = "map_inv",    AssignedKey = "map",      Label = "MAP",  XboxLabel = "MAP",   XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f), ActionId = 6,  SecondaryActionId = -1, IconName = "pad_map_inv",     HideIfIcon = true, PlateHalf = 0,  FingerId = -1 },
+                new TouchBtn { Id = "map_inv",    AssignedKey = "inv",      Label = "INV",  XboxLabel = "INV",   XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f), ActionId = 8,  SecondaryActionId = -1, IconName = "pad_map_inv",     HideIfIcon = true, PlateHalf = 1,  FingerId = -1 },
+                new TouchBtn { Id = "pause_menu", AssignedKey = "pause",    Label = "PAU",  XboxLabel = "PAU",   XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f), ActionId = 5,  SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 0,  FingerId = -1 },
+                new TouchBtn { Id = "pause_menu", AssignedKey = "menu",     Label = "MENU", XboxLabel = "MENU",  XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f), ActionId = -1, SecondaryActionId = -1, IconName = "pad_pause",       HideIfIcon = true, PlateHalf = 1, IsQuickMenu = true, FingerId = -1 },
             };
             _btnSeen = new bool[_buttons.Length];
+        }
+
+        private Texture2D GetIconForName(string iconName)
+        {
+            switch (iconName)
+            {
+                case "pad_interact":    return _interactTex;
+                case "pad_run":         return _runTex;
+                case "pad_reload":      return _reloadTex;
+                case "pad_ammo_reload": return _ammoReloadTex;
+                case "pad_shoot":       return _shootTex;
+                case "pad_lantern":     return _lanternTex;
+                case "pad_map_inv":     return _mapInvPlateTex;
+                case "pad_pause":       return _pausePlateTex;
+                default:                return null;
+            }
+        }
+
+        private void ApplyActionToButton(ref TouchBtn btn, string actionKey)
+        {
+            string key = string.IsNullOrEmpty(actionKey) ? btn.Id : actionKey.ToLowerInvariant();
+            switch (key)
+            {
+                case "run":
+                    btn.AssignedKey = "run"; btn.ActionId = 2; btn.Label = "RUN";
+                    btn.XboxLabel = "B"; btn.XboxColor = new Color(0.90f, 0.27f, 0.27f, 1f);
+                    btn.IconName = "pad_run";
+                    break;
+                case "aim":
+                    btn.AssignedKey = "aim"; btn.ActionId = 21; btn.Label = "AIM";
+                    btn.XboxLabel = "LT"; btn.XboxColor = new Color(0.81f, 0.84f, 0.88f, 1f);
+                    btn.IconName = "pad_shoot";
+                    break;
+                case "shoot":
+                    btn.AssignedKey = "shoot"; btn.ActionId = 20; btn.Label = "FIRE";
+                    btn.XboxLabel = "RT"; btn.XboxColor = new Color(0.91f, 0.35f, 0.31f, 1f);
+                    btn.IconName = "pad_reload";
+                    break;
+                case "reload":
+                    btn.AssignedKey = "reload"; btn.ActionId = 22; btn.Label = "REL";
+                    btn.XboxLabel = "X"; btn.XboxColor = new Color(0.23f, 0.62f, 1.00f, 1f);
+                    btn.IconName = "pad_ammo_reload";
+                    break;
+                case "lantern":
+                    btn.AssignedKey = "lantern"; btn.ActionId = 3; btn.Label = "LUZ";
+                    btn.XboxLabel = "Y"; btn.XboxColor = new Color(0.96f, 0.77f, 0.22f, 1f);
+                    btn.IconName = "pad_lantern";
+                    break;
+                case "map":
+                    btn.AssignedKey = "map"; btn.ActionId = 6; btn.Label = "MAP";
+                    btn.XboxLabel = "VIEW"; btn.XboxColor = new Color(0.61f, 0.71f, 0.80f, 1f);
+                    btn.IconName = "";
+                    break;
+                case "inv":
+                    btn.AssignedKey = "inv"; btn.ActionId = 8; btn.Label = "INV";
+                    btn.XboxLabel = "LB"; btn.XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f);
+                    btn.IconName = "";
+                    break;
+                case "pause":
+                    btn.AssignedKey = "pause"; btn.ActionId = 5; btn.Label = "PAU";
+                    btn.XboxLabel = "START"; btn.XboxColor = new Color(0.73f, 0.78f, 0.83f, 1f);
+                    btn.IconName = "";
+                    break;
+                default:
+                    btn.AssignedKey = "interact"; btn.ActionId = 4; btn.Label = "ACT";
+                    btn.XboxLabel = "A"; btn.XboxColor = new Color(0.30f, 0.85f, 0.39f, 1f);
+                    btn.IconName = "pad_interact";
+                    break;
+            }
+            btn.IconTex = GetIconForName(btn.IconName);
+        }
+
+        private static Dictionary<string, string> ParseCustomMap(string raw)
+        {
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(raw)) return dict;
+            string[] entries = raw.Split(';');
+            for (int i = 0; i < entries.Length; i++)
+            {
+                string e = entries[i];
+                int eq = e.IndexOf('=');
+                if (eq <= 0) continue;
+                string slot = e.Substring(0, eq).Trim();
+                string act = e.Substring(eq + 1).Trim();
+                if (!string.IsNullOrEmpty(slot) && !string.IsNullOrEmpty(act))
+                {
+                    dict[slot] = act;
+                }
+            }
+            return dict;
+        }
+
+        private void ApplyCustomButtonMap(string rawMap)
+        {
+            if (_buttons == null || _buttons.Length < 6) return;
+            var map = ParseCustomMap(rawMap);
+            for (int i = 0; i < 6; i++)
+            {
+                string actKey = map.TryGetValue(_buttons[i].Id, out string mapped) ? mapped : _buttons[i].Id;
+                ApplyActionToButton(ref _buttons[i], actKey);
+            }
         }
 
         private static Vector2 MapToSafeArea(float nx, float ny, float sx, float sy, float sw, float sh)
@@ -438,6 +555,10 @@ namespace PaisCoronario.AndroidPort
 
             int scalePct = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_TouchScale", 100), 75, 130);
             _touchScale = scalePct * 0.01f;
+            _touchStyle = Mathf.Clamp(AndroidPortBootstrap.ReadLauncherInt("PC_TouchStyle", 0), 0, 1);
+
+            string rawMap = AndroidPortBootstrap.ReadLauncherString("PC_TouchMap", "");
+            ApplyCustomButtonMap(rawMap);
 
             string rawLayout = AndroidPortBootstrap.ReadLauncherString(is43 ? "PC_TouchLayout43" : "PC_TouchLayout169", "");
             var custom = ParseCustomLayout(rawLayout);
@@ -447,18 +568,18 @@ namespace PaisCoronario.AndroidPort
                 _stickNormPos = custom.TryGetValue("stick", out Vector2 sPos) ? sPos : MapToSafeArea(0.155f, 0.775f, sx, sy, sw, sh);
                 _stickRadiusFrac = 0.115f * _touchScale;
 
-                _buttons[0].NormPos = custom.TryGetValue("interact", out Vector2 p0) ? p0 : MapToSafeArea(0.880f, 0.800f, sx, sy, sw, sh);
-                _buttons[0].RadiusFrac = 0.078f * _touchScale;
-                _buttons[1].NormPos = custom.TryGetValue("run", out Vector2 p1) ? p1 : MapToSafeArea(0.715f, 0.840f, sx, sy, sw, sh);
+                _buttons[0].NormPos = custom.TryGetValue("interact", out Vector2 p0) ? p0 : MapToSafeArea(0.885f, 0.805f, sx, sy, sw, sh);
+                _buttons[0].RadiusFrac = 0.074f * _touchScale;
+                _buttons[1].NormPos = custom.TryGetValue("run", out Vector2 p1) ? p1 : MapToSafeArea(0.745f, 0.835f, sx, sy, sw, sh);
                 _buttons[1].RadiusFrac = 0.058f * _touchScale;
-                _buttons[2].NormPos = custom.TryGetValue("aim", out Vector2 p2) ? p2 : MapToSafeArea(0.735f, 0.605f, sx, sy, sw, sh);
-                _buttons[2].RadiusFrac = 0.066f * _touchScale;
-                _buttons[3].NormPos = custom.TryGetValue("shoot", out Vector2 p3) ? p3 : MapToSafeArea(0.890f, 0.575f, sx, sy, sw, sh);
+                _buttons[2].NormPos = custom.TryGetValue("aim", out Vector2 p2) ? p2 : MapToSafeArea(0.755f, 0.645f, sx, sy, sw, sh);
+                _buttons[2].RadiusFrac = 0.064f * _touchScale;
+                _buttons[3].NormPos = custom.TryGetValue("shoot", out Vector2 p3) ? p3 : MapToSafeArea(0.890f, 0.615f, sx, sy, sw, sh);
                 _buttons[3].RadiusFrac = 0.068f * _touchScale;
-                _buttons[4].NormPos = custom.TryGetValue("reload", out Vector2 p4) ? p4 : MapToSafeArea(0.895f, 0.385f, sx, sy, sw, sh);
+                _buttons[4].NormPos = custom.TryGetValue("reload", out Vector2 p4) ? p4 : MapToSafeArea(0.895f, 0.455f, sx, sy, sw, sh);
                 _buttons[4].RadiusFrac = 0.052f * _touchScale;
-                _buttons[5].NormPos = custom.TryGetValue("lantern", out Vector2 p5) ? p5 : MapToSafeArea(0.105f, 0.430f, sx, sy, sw, sh);
-                _buttons[5].RadiusFrac = 0.058f * _touchScale;
+                _buttons[5].NormPos = custom.TryGetValue("lantern", out Vector2 p5) ? p5 : MapToSafeArea(0.105f, 0.455f, sx, sy, sw, sh);
+                _buttons[5].RadiusFrac = 0.056f * _touchScale;
 
                 float plateH = 0.078f * _touchScale;
                 float plateW = plateH * (240f / 140f);
@@ -471,23 +592,23 @@ namespace PaisCoronario.AndroidPort
             }
             else
             {
-                _stickNormPos = custom.TryGetValue("stick", out Vector2 sPos) ? sPos : MapToSafeArea(0.135f, 0.725f, sx, sy, sw, sh);
-                _stickRadiusFrac = 0.130f * _touchScale;
+                _stickNormPos = custom.TryGetValue("stick", out Vector2 sPos) ? sPos : MapToSafeArea(0.135f, 0.745f, sx, sy, sw, sh);
+                _stickRadiusFrac = 0.125f * _touchScale;
 
-                _buttons[0].NormPos = custom.TryGetValue("interact", out Vector2 p0) ? p0 : MapToSafeArea(0.880f, 0.790f, sx, sy, sw, sh);
-                _buttons[0].RadiusFrac = 0.088f * _touchScale;
-                _buttons[1].NormPos = custom.TryGetValue("run", out Vector2 p1) ? p1 : MapToSafeArea(0.745f, 0.825f, sx, sy, sw, sh);
-                _buttons[1].RadiusFrac = 0.064f * _touchScale;
-                _buttons[2].NormPos = custom.TryGetValue("aim", out Vector2 p2) ? p2 : MapToSafeArea(0.760f, 0.575f, sx, sy, sw, sh);
-                _buttons[2].RadiusFrac = 0.072f * _touchScale;
-                _buttons[3].NormPos = custom.TryGetValue("shoot", out Vector2 p3) ? p3 : MapToSafeArea(0.885f, 0.545f, sx, sy, sw, sh);
-                _buttons[3].RadiusFrac = 0.076f * _touchScale;
-                _buttons[4].NormPos = custom.TryGetValue("reload", out Vector2 p4) ? p4 : MapToSafeArea(0.895f, 0.345f, sx, sy, sw, sh);
+                _buttons[0].NormPos = custom.TryGetValue("interact", out Vector2 p0) ? p0 : MapToSafeArea(0.895f, 0.800f, sx, sy, sw, sh);
+                _buttons[0].RadiusFrac = 0.080f * _touchScale;
+                _buttons[1].NormPos = custom.TryGetValue("run", out Vector2 p1) ? p1 : MapToSafeArea(0.790f, 0.830f, sx, sy, sw, sh);
+                _buttons[1].RadiusFrac = 0.062f * _touchScale;
+                _buttons[2].NormPos = custom.TryGetValue("aim", out Vector2 p2) ? p2 : MapToSafeArea(0.800f, 0.635f, sx, sy, sw, sh);
+                _buttons[2].RadiusFrac = 0.066f * _touchScale;
+                _buttons[3].NormPos = custom.TryGetValue("shoot", out Vector2 p3) ? p3 : MapToSafeArea(0.900f, 0.600f, sx, sy, sw, sh);
+                _buttons[3].RadiusFrac = 0.072f * _touchScale;
+                _buttons[4].NormPos = custom.TryGetValue("reload", out Vector2 p4) ? p4 : MapToSafeArea(0.905f, 0.435f, sx, sy, sw, sh);
                 _buttons[4].RadiusFrac = 0.056f * _touchScale;
-                _buttons[5].NormPos = custom.TryGetValue("lantern", out Vector2 p5) ? p5 : MapToSafeArea(0.100f, 0.375f, sx, sy, sw, sh);
-                _buttons[5].RadiusFrac = 0.062f * _touchScale;
+                _buttons[5].NormPos = custom.TryGetValue("lantern", out Vector2 p5) ? p5 : MapToSafeArea(0.095f, 0.435f, sx, sy, sw, sh);
+                _buttons[5].RadiusFrac = 0.058f * _touchScale;
 
-                float plateH = 0.090f * _touchScale;
+                float plateH = 0.088f * _touchScale;
                 float plateW = plateH * (240f / 140f);
                 Vector2 miPos = custom.TryGetValue("map_inv", out Vector2 pm) ? pm : MapToSafeArea(0.380f, 0.090f, sx, sy, sw, sh);
                 _buttons[6].NormPos = miPos; _buttons[6].WidthFrac = plateW; _buttons[6].HeightFrac = plateH;
@@ -1265,8 +1386,8 @@ namespace PaisCoronario.AndroidPort
                 _buttons[i].WasHeld = _buttons[i].Held;
             }
 
-            // Apuntar: cada pulsación alterna el estado; no hace falta mantener el dedo
-            bool aimDown = (_buttons.Length > 2 && _buttons[2].Held);
+            // Apuntar: cada pulsación alterna el estado; sigue al botón asignado a Combat Raise (21)
+            bool aimDown = IsTouchActionHeld(21);
             if (aimDown && !_aimWasDown) _aimToggle = !_aimToggle;
             _aimWasDown = aimDown;
 
@@ -1306,6 +1427,154 @@ namespace PaisCoronario.AndroidPort
             return null;
         }
 
+        private static Texture2D MakeCircleTex(int size, float innerFrac, float outerFrac, Color32 rgb)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var cols = new Color32[size * size];
+            float c = (size - 1) * 0.5f;
+            float rMax = c - 1.0f;
+            float aa = 1.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - c, dy = y - c;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float rIn = rMax * innerFrac;
+                    float rOut = rMax * outerFrac;
+                    float aIn = innerFrac <= 0f ? 1f : Mathf.Clamp01((d - (rIn - aa)) / aa);
+                    float aOut = Mathf.Clamp01((rOut + aa - d) / aa);
+                    float a = Mathf.Clamp01(aIn * aOut);
+                    cols[y * size + x] = new Color32(rgb.r, rgb.g, rgb.b, (byte)Mathf.RoundToInt(a * rgb.a));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        private static Texture2D MakeXboxStickBaseTex(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var cols = new Color32[size * size];
+            float c = (size - 1) * 0.5f;
+            float rMax = c - 1.5f;
+            float aa = 1.6f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - c, dy = y - c;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float fillA = Mathf.Clamp01((rMax - d) / aa);
+                    float ringA = Mathf.Clamp01((d - (rMax * 0.90f - aa)) / aa) * Mathf.Clamp01((rMax + aa - d) / aa);
+                    bool onTick = ((Mathf.Abs(dx) < 2.0f && d > rMax * 0.70f && d < rMax * 0.86f)
+                                || (Mathf.Abs(dy) < 2.0f && d > rMax * 0.70f && d < rMax * 0.86f));
+                    float tickA = onTick ? 0.52f : 0f;
+                    float r = 22f, g = 26f, b = 34f, a = fillA * 0.60f;
+                    if (tickA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 220f, tickA);
+                        g = Mathf.Lerp(g, 228f, tickA);
+                        b = Mathf.Lerp(b, 238f, tickA);
+                        a = Mathf.Max(a, tickA);
+                    }
+                    if (ringA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 204f, ringA);
+                        g = Mathf.Lerp(g, 212f, ringA);
+                        b = Mathf.Lerp(b, 224f, ringA);
+                        a = Mathf.Max(a, ringA * 0.92f);
+                    }
+                    cols[y * size + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        private static Texture2D MakeXboxStickKnobTex(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var cols = new Color32[size * size];
+            float c = (size - 1) * 0.5f;
+            float rMax = c - 1.5f;
+            float aa = 1.6f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - c, dy = y - c;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float fillA = Mathf.Clamp01((rMax - d) / aa);
+                    float rimA = Mathf.Clamp01((d - (rMax * 0.80f - aa)) / aa) * Mathf.Clamp01((rMax + aa - d) / aa);
+                    float dome = Mathf.Clamp01(1f - d / Mathf.Max(1f, rMax));
+                    float shade = 38f + dome * 28f;
+                    float r = shade, g = shade + 5f, b = shade + 12f;
+                    float a = fillA * 0.90f;
+                    if (rimA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 185f, rimA);
+                        g = Mathf.Lerp(g, 195f, rimA);
+                        b = Mathf.Lerp(b, 210f, rimA);
+                        a = Mathf.Max(a, rimA * 0.95f);
+                    }
+                    cols[y * size + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        private static Texture2D MakeXboxPillTex(int pw, int ph)
+        {
+            var tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false);
+            var cols = new Color32[pw * ph];
+            float cr = ph * 0.42f;
+            float halfW = pw * 0.5f - cr;
+            float halfH = ph * 0.5f - cr;
+            float cx = (pw - 1) * 0.5f;
+            float cy = (ph - 1) * 0.5f;
+            for (int y = 0; y < ph; y++)
+            {
+                for (int x = 0; x < pw; x++)
+                {
+                    float px = Mathf.Max(Mathf.Abs(x - cx) - halfW, 0f);
+                    float py = Mathf.Max(Mathf.Abs(y - cy) - halfH, 0f);
+                    float sdf = Mathf.Sqrt(px * px + py * py) - (cr - 1.5f);
+                    float fillA = Mathf.Clamp01((-sdf) / 1.5f);
+                    float borderA = Mathf.Clamp01(1f - Mathf.Abs(sdf + 1.5f) / 1.8f);
+                    bool divider = (Mathf.Abs(x - cx) < 1.0f && y > ph * 0.22f && y < ph * 0.78f);
+                    float r = 20f, g = 24f, b = 32f, a = fillA * 0.80f;
+                    if (divider && fillA > 0.5f)
+                    {
+                        r = 165f; g = 175f; b = 190f; a = 0.60f;
+                    }
+                    if (borderA > 0f)
+                    {
+                        r = Mathf.Lerp(r, 178f, borderA);
+                        g = Mathf.Lerp(g, 188f, borderA);
+                        b = Mathf.Lerp(b, 202f, borderA);
+                        a = Mathf.Max(a, borderA * 0.85f);
+                    }
+                    cols[y * pw + x] = new Color32((byte)r, (byte)g, (byte)b, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+            tex.SetPixels32(cols);
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
         private void EnsureGuiResources()
         {
             if (!_iconsLoaded)
@@ -1326,41 +1595,17 @@ namespace PaisCoronario.AndroidPort
                 {
                     for (int i = 0; i < _buttons.Length; i++)
                     {
-                        switch (_buttons[i].IconName)
-                        {
-                            case "pad_interact":    _buttons[i].IconTex = _interactTex; break;
-                            case "pad_run":         _buttons[i].IconTex = _runTex; break;
-                            case "pad_reload":      _buttons[i].IconTex = _reloadTex; break;
-                            case "pad_ammo_reload": _buttons[i].IconTex = _ammoReloadTex; break;
-                            case "pad_shoot":       _buttons[i].IconTex = _shootTex; break;
-                            case "pad_lantern":     _buttons[i].IconTex = _lanternTex; break;
-                            case "pad_map_inv":     _buttons[i].IconTex = _mapInvPlateTex; break;
-                            case "pad_pause":       _buttons[i].IconTex = _pausePlateTex; break;
-                        }
+                        _buttons[i].IconTex = GetIconForName(_buttons[i].IconName);
                     }
                 }
             }
 
-            if (_circleTex == null)
-            {
-                const int size = 64;
-                _circleTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-                var cols = new Color32[size * size];
-                float c = (size - 1) * 0.5f;
-                float r2 = c * c;
-                for (int y = 0; y < size; y++)
-                {
-                    for (int x = 0; x < size; x++)
-                    {
-                        float dx = x - c, dy = y - c;
-                        float d2 = dx * dx + dy * dy;
-                        byte a = (d2 <= r2) ? (byte)(d2 >= r2 * 0.78f ? 220 : 120) : (byte)0;
-                        cols[y * size + x] = new Color32(255, 255, 255, a);
-                    }
-                }
-                _circleTex.SetPixels32(cols);
-                _circleTex.Apply();
-            }
+            if (_circleTex == null) _circleTex = MakeCircleTex(64, 0f, 0.98f, new Color32(255, 255, 255, 180));
+            if (_xboxCircleBgTex == null) _xboxCircleBgTex = MakeCircleTex(128, 0f, 0.97f, new Color32(20, 24, 32, 215));
+            if (_xboxCircleRingTex == null) _xboxCircleRingTex = MakeCircleTex(128, 0.86f, 0.98f, new Color32(255, 255, 255, 255));
+            if (_xboxPillBgTex == null) _xboxPillBgTex = MakeXboxPillTex(160, 72);
+            if (_xboxStickBaseTex == null) _xboxStickBaseTex = MakeXboxStickBaseTex(128);
+            if (_xboxStickKnobTex == null) _xboxStickKnobTex = MakeXboxStickKnobTex(96);
 
             if (_pillTex == null)
             {
@@ -1391,6 +1636,36 @@ namespace PaisCoronario.AndroidPort
                     normal = { textColor = new Color(0.95f, 0.84f, 0.62f, 1f) }
                 };
             }
+            if (_xboxLabelStyle == null)
+            {
+                _xboxLabelStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    fontStyle = FontStyle.Bold,
+                    normal = { textColor = Color.white }
+                };
+            }
+            if (_xboxPillLabelStyle == null)
+            {
+                _xboxPillLabelStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    fontStyle = FontStyle.Bold,
+                    normal = { textColor = new Color(0.94f, 0.96f, 0.98f, 1f) }
+                };
+            }
+        }
+
+        private void DrawShadowedLabel(Rect rect, string text, GUIStyle style, Color color, int fontSize)
+        {
+            style.fontSize = fontSize;
+            var prev = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, color.a * 0.78f);
+            style.normal.textColor = Color.white;
+            GUI.Label(new Rect(rect.x, rect.y + 1.5f, rect.width, rect.height), text, style);
+            GUI.color = new Color(color.r, color.g, color.b, color.a);
+            GUI.Label(rect, text, style);
+            GUI.color = prev;
         }
 
         private void OnGUI()
@@ -1401,19 +1676,20 @@ namespace PaisCoronario.AndroidPort
             float w = Screen.width;
             float h = Screen.height;
             float minDim = Mathf.Min(w, h);
+            bool xbox = (_touchStyle == 1);
             _labelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(minDim * 0.022f));
 
-            // Virtual analog stick (rusted steel directional ring + metallic knob)
+            // Virtual analog stick
             Vector2 stickCenter = _stickFingerId != -1 ? _stickCenter : new Vector2(w * _stickNormPos.x, h * _stickNormPos.y);
             float stickR = minDim * _stickRadiusFrac;
-            float stickAlpha = _stickFingerId != -1 ? 0.96f : 0.72f;
+            float stickAlpha = _stickFingerId != -1 ? 0.96f : (xbox ? 0.76f : 0.72f);
             GUI.color = new Color(1f, 1f, 1f, stickAlpha);
-            Texture2D baseTex = _stickBaseTex != null ? _stickBaseTex : _circleTex;
+            Texture2D baseTex = xbox ? _xboxStickBaseTex : (_stickBaseTex != null ? _stickBaseTex : _circleTex);
             GUI.DrawTexture(new Rect(stickCenter.x - stickR, stickCenter.y - stickR, stickR * 2f, stickR * 2f), baseTex, ScaleMode.ScaleToFit);
 
             Vector2 knobPos = stickCenter + new Vector2(_stickValue.x, -_stickValue.y) * (stickR * 0.44f);
-            float knobR = stickR * (_stickKnobTex != null ? 0.44f : 0.40f);
-            Texture2D knobTex = _stickKnobTex != null ? _stickKnobTex : _circleTex;
+            float knobR = stickR * (xbox ? 0.43f : (_stickKnobTex != null ? 0.44f : 0.40f));
+            Texture2D knobTex = xbox ? _xboxStickKnobTex : (_stickKnobTex != null ? _stickKnobTex : _circleTex);
             GUI.DrawTexture(new Rect(knobPos.x - knobR, knobPos.y - knobR, knobR * 2f, knobR * 2f), knobTex, ScaleMode.ScaleToFit);
 
             // Buttons & wide split plates
@@ -1421,8 +1697,8 @@ namespace PaisCoronario.AndroidPort
             {
                 ref TouchBtn btn = ref _buttons[i];
 
-                // Draw each wide plate once (when PlateHalf == 0) using full plate bounds, then highlight pressed half
-                if (btn.PlateHalf == 0 && btn.IconTex != null)
+                // Draw each wide split plate once (when PlateHalf == 0)
+                if (btn.PlateHalf == 0 && (xbox || btn.IconTex != null))
                 {
                     float pw = btn.WidthFrac * minDim;
                     float ph = btn.HeightFrac * minDim;
@@ -1431,25 +1707,46 @@ namespace PaisCoronario.AndroidPort
                     bool rightHeld = (i + 1 < _buttons.Length && _buttons[i + 1].PlateHalf == 1 && _buttons[i + 1].Held);
                     float a = (btn.Held || rightHeld) ? 1.0f : 0.78f;
                     GUI.color = new Color(1f, 1f, 1f, a);
-                    GUI.DrawTexture(fullRect, btn.IconTex, ScaleMode.ScaleToFit);
-                    if (btn.Held)
+                    if (xbox)
                     {
-                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
-                        GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        GUI.DrawTexture(fullRect, _xboxPillBgTex, ScaleMode.StretchToFill);
+                        if (btn.Held)
+                        {
+                            GUI.color = new Color(0.55f, 0.85f, 1f, 0.20f);
+                            GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        }
+                        else if (rightHeld)
+                        {
+                            GUI.color = new Color(0.55f, 0.85f, 1f, 0.20f);
+                            GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        }
+                        int pfs = Mathf.Max(11, Mathf.RoundToInt(ph * 0.34f));
+                        Color tc = new Color(0.95f, 0.96f, 0.98f, a);
+                        string rLbl = (i + 1 < _buttons.Length) ? _buttons[i + 1].Label : "";
+                        DrawShadowedLabel(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), btn.Label, _xboxPillLabelStyle, tc, pfs);
+                        DrawShadowedLabel(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), rLbl, _xboxPillLabelStyle, tc, pfs);
                     }
-                    else if (rightHeld)
+                    else
                     {
-                        GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
-                        GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        GUI.DrawTexture(fullRect, btn.IconTex, ScaleMode.ScaleToFit);
+                        if (btn.Held)
+                        {
+                            GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                            GUI.DrawTexture(new Rect(fullRect.x, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        }
+                        else if (rightHeld)
+                        {
+                            GUI.color = new Color(1f, 0.85f, 0.55f, 0.25f);
+                            GUI.DrawTexture(new Rect(fullRect.x + fullRect.width * 0.5f, fullRect.y, fullRect.width * 0.5f, fullRect.height), Texture2D.whiteTexture);
+                        }
                     }
                     continue;
                 }
-                if (btn.PlateHalf == 1 && btn.IconTex != null)
+                if (btn.PlateHalf == 1 && (xbox || btn.IconTex != null))
                 {
                     continue;
                 }
 
-                // Circular icon buttons (with warm glow state when Aim is toggled ON)
                 bool isAimActive = (btn.ActionId == 21 && _aimToggle);
                 bool activeVisual = btn.Held || isAimActive;
                 Rect rect = GetButtonDrawRect(btn, w, h, minDim);
@@ -1461,7 +1758,26 @@ namespace PaisCoronario.AndroidPort
                                     rect.width * expand, rect.height * expand);
                 }
 
-                if (btn.IconTex != null)
+                if (xbox)
+                {
+                    float a = activeVisual ? 1.0f : 0.80f;
+                    Color ringCol = isAimActive && !btn.Held
+                        ? new Color(1.0f, 0.78f, 0.28f, a)
+                        : new Color(btn.XboxColor.r, btn.XboxColor.g, btn.XboxColor.b, a);
+                    GUI.color = btn.Held ? new Color(1f, 1f, 1f, 1f) : new Color(1f, 1f, 1f, a);
+                    GUI.DrawTexture(rect, _xboxCircleBgTex, ScaleMode.ScaleToFit);
+                    GUI.color = ringCol;
+                    GUI.DrawTexture(rect, _xboxCircleRingTex, ScaleMode.ScaleToFit);
+                    string lbl = string.IsNullOrEmpty(btn.XboxLabel) ? btn.Label : btn.XboxLabel;
+                    float rad = rect.width * 0.5f;
+                    int fs = Mathf.Max(11, Mathf.RoundToInt(
+                        lbl.Length <= 1 ? rad * 0.92f
+                        : (lbl.Length == 2 ? rad * 0.68f
+                        : (lbl.Length <= 3 ? rad * 0.52f : rad * 0.36f))));
+                    Color txtCol = lbl.Length <= 1 ? ringCol : new Color(0.96f, 0.97f, 0.99f, a);
+                    DrawShadowedLabel(rect, lbl, _xboxLabelStyle, txtCol, fs);
+                }
+                else if (btn.IconTex != null)
                 {
                     float a = activeVisual ? 1.0f : 0.82f;
                     GUI.color = isAimActive && !btn.Held
@@ -1471,10 +1787,18 @@ namespace PaisCoronario.AndroidPort
                 }
                 else
                 {
-                    float a = activeVisual ? 0.95f : 0.62f;
+                    // Remapped utility actions (MAP/INV/PAU) on a circular slot in Crow Country style
+                    float a = activeVisual ? 1.0f : 0.78f;
+                    Color crowAmber = new Color(0.94f, 0.66f, 0.25f, a);
                     GUI.color = new Color(1f, 1f, 1f, a);
-                    GUI.DrawTexture(rect, btn.WidthFrac > 0f ? _pillTex : _circleTex);
-                    GUI.Label(rect, btn.Label, _labelStyle);
+                    GUI.DrawTexture(rect, btn.WidthFrac > 0f ? _pillTex : _xboxCircleBgTex, ScaleMode.ScaleToFit);
+                    if (btn.WidthFrac <= 0f)
+                    {
+                        GUI.color = crowAmber;
+                        GUI.DrawTexture(rect, _xboxCircleRingTex, ScaleMode.ScaleToFit);
+                    }
+                    int fs = Mathf.Max(11, Mathf.RoundToInt(rect.width * 0.25f));
+                    DrawShadowedLabel(rect, btn.Label, _xboxLabelStyle, new Color(0.97f, 0.88f, 0.68f, a), fs);
                 }
             }
             GUI.color = Color.white;

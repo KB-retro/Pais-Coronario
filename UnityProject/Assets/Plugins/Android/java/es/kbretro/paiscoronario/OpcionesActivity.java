@@ -289,6 +289,9 @@ public final class OpcionesActivity extends Activity {
                 fila(Idioma.t(c, "Controles táctiles"),
                         Idioma.ta(c, "Automático (mando/táctil)", "Siempre visibles", "Desactivados"),
                         new PrefValor(c, PrefValor.TOUCH));
+                fila(Idioma.t(c, "Estilo de controles táctiles"),
+                        Idioma.ta(c, "Crow Country", "Xbox"),
+                        new PrefValor(c, PrefValor.TOUCH_STYLE));
                 Button btnEditarTactil = Estilo.boton(this, Idioma.t(c, "✋  Editar posición de controles táctiles"), false);
                 Estilo.foco(btnEditarTactil, 8, () -> desplazar.centrarSuave(btnEditarTactil));
                 btnEditarTactil.setOnClickListener(v -> startActivity(
@@ -420,6 +423,7 @@ public final class OpcionesActivity extends Activity {
         static final int VIBRATE = 18;
         static final int FPS_COUNTER = 19;
         static final int LANGUAGE = 20;
+        static final int TOUCH_STYLE = 21;
         private final int[] FPS_VALS = { 30, 60, 120 };
 
         private final Context c;
@@ -447,6 +451,7 @@ public final class OpcionesActivity extends Activity {
                 case CRT: return Ajustes.crtFilter(c) ? 1 : 0;
                 case DITHER: return Ajustes.psxDither(c) ? 1 : 0;
                 case TOUCH: return Math.max(0, Math.min(2, Ajustes.touchMode(c)));
+                case TOUCH_STYLE: return Ajustes.touchStyle(c);
                 case UPSCALER: return Math.max(0, Math.min(4, Ajustes.upscaler(c)));
                 case RES_SCALE: return Math.max(0, Math.min(4, Ajustes.resScale(c)));
                 case SHARPNESS: return Math.max(0, Math.min(3, Ajustes.sharpness(c)));
@@ -515,6 +520,9 @@ public final class OpcionesActivity extends Activity {
                 case TOUCH:
                     Ajustes.setTouchMode(c, v);
                     actualizarBtnVolver();
+                    break;
+                case TOUCH_STYLE:
+                    Ajustes.setTouchStyle(c, v);
                     break;
                 case UPSCALER:
                     Ajustes.setUpscaler(c, v);
@@ -721,6 +729,8 @@ public final class OpcionesActivity extends Activity {
                      .remove(Ajustes.K_TOUCH_LAYOUT_169)
                      .remove(Ajustes.K_TOUCH_LAYOUT_43)
                      .remove(Ajustes.K_TOUCH_SCALE)
+                     .remove(Ajustes.K_TOUCH_STYLE)
+                     .remove(Ajustes.K_TOUCH_MAP)
                      .remove(Ajustes.K_PAD_LAYOUT)
                      .remove(Ajustes.K_VIBRATE);
                     break;
@@ -794,6 +804,7 @@ public final class OpcionesActivity extends Activity {
     protected void onResume() {
         super.onResume();
         actualizarBtnVolver();
+        if (filas != null) repintarFilas();
         MusicaLanzador.asegurar(this);
     }
 

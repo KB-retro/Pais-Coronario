@@ -21,6 +21,8 @@ final class Ajustes {
     static final String K_TOUCH_LAYOUT_169 = "PC_TouchLayout169"; // id=x,y;...
     static final String K_TOUCH_LAYOUT_43  = "PC_TouchLayout43";  // id=x,y;...
     static final String K_TOUCH_SCALE      = "PC_TouchScale";     // 75..130 (%)
+    static final String K_TOUCH_STYLE      = "PC_TouchStyle";     // 0=Crow Country, 1=Xbox
+    static final String K_TOUCH_MAP        = "PC_TouchMap";       // slot=action;...
     static final String K_TARGET_FPS    = "PC_TargetFps";       // 30, 60, 120
     static final String K_ASPECT        = "PC_AspectMode";      // 0=Auto (16:9/4:3), 1=16:9, 2=4:3
     static final String K_CRT_FILTER    = "PC_CrtFilter";       // true/false
@@ -133,6 +135,8 @@ final class Ajustes {
         sb.append(K_TOUCH_LAYOUT_169).append('=').append(sanitizarLinea(touchLayout169(c))).append('\n');
         sb.append(K_TOUCH_LAYOUT_43).append('=').append(sanitizarLinea(touchLayout43(c))).append('\n');
         sb.append(K_TOUCH_SCALE).append('=').append(touchScale(c)).append('\n');
+        sb.append(K_TOUCH_STYLE).append('=').append(touchStyle(c)).append('\n');
+        sb.append(K_TOUCH_MAP).append('=').append(sanitizarLinea(touchMap(c))).append('\n');
         sb.append(K_TARGET_FPS).append('=').append(targetFps(c)).append('\n');
         sb.append(K_ASPECT).append('=').append(aspectMode(c)).append('\n');
         sb.append(K_CRT_FILTER).append('=').append(crtFilter(c)).append('\n');
@@ -187,6 +191,12 @@ final class Ajustes {
 
     static int touchScale(Context c) { return Math.max(75, Math.min(130, prefs(c).getInt(K_TOUCH_SCALE, 100))); }
     static void setTouchScale(Context c, int v) { prefs(c).edit().putInt(K_TOUCH_SCALE, Math.max(75, Math.min(130, v))).apply(); sincronizarArchivo(c); }
+
+    static int touchStyle(Context c) { return Math.max(0, Math.min(1, prefs(c).getInt(K_TOUCH_STYLE, 0))); }
+    static void setTouchStyle(Context c, int v) { prefs(c).edit().putInt(K_TOUCH_STYLE, Math.max(0, Math.min(1, v))).apply(); sincronizarArchivo(c); }
+
+    static String touchMap(Context c) { return prefs(c).getString(K_TOUCH_MAP, ""); }
+    static void setTouchMap(Context c, String v) { prefs(c).edit().putString(K_TOUCH_MAP, v == null ? "" : v).apply(); sincronizarArchivo(c); }
 
     static int targetFps(Context c) { return prefs(c).getInt(K_TARGET_FPS, 60); }
     static void setTargetFps(Context c, int v) { prefs(c).edit().putInt(K_TARGET_FPS, v).apply(); sincronizarArchivo(c); }
